@@ -1,0 +1,100 @@
+# Winbox
+
+Run Windows programs on Linux without setting anything up: double-click an `.exe`, pick a sandbox, and it runs.
+Proton does the translating; Linux namespaces (bubblewrap) do the containing.
+
+![The Winbox window](docs/manager.png)
+
+Each sandbox has its own C: drive, registry and network. `~/WinApps/<sandbox>` is its only
+shared folder, and shows up inside as drive **W:**.
+
+## Install
+
+For Ubuntu and systems based on it (tested on Ubuntu 24.04 and 26.04, and Linux Mint 22.3), 64-bit Intel or AMD:
+
+    curl -fsSL https://raw.githubusercontent.com/p96xl/winbox/main/get.sh | sh
+
+Run the same line again to update. It asks for your password only to install missing packages and, on Ubuntu, to
+allow Winbox to make sandboxes. The first time it downloads about 1 GB.
+From a copy of this repository, `./install.sh` does the same. `~/.local/share/winbox/app/uninstall.sh` removes
+Winbox and keeps your sandboxes.
+
+## Using it
+
+- **Double-click** a Windows program or installer, or drop it on the Winbox window.
+- Choose a **new** sandbox, an **existing** one (to add to what's in it), or a **throwaway** that is deleted when it closes.
+- Installed programs show up in your **app menu** and in Winbox.
+- Open **Winbox** to change settings, save a copy and go back to it, remove programs or delete a sandbox.
+
+Not every Windows program works. Winbox is new and has been used mostly on X11; the Wayland session is untested.
+
+## Terminal commands
+
+| Command | What it does |
+|---|---|
+| `winbox` | open the window |
+| `winbox list` | sandboxes and their programs |
+| `winbox config BOX network=off` | `internet` (home network blocked), `off` or `full`; also `sound=no`, `proton=NAME`, `env.NAME=value` |
+| `winbox snapshot BOX` / `winbox undo BOX` | save a copy / go back to it |
+| `winbox stop BOX` | force-close a frozen program |
+| `winbox exec BOX regedit` | run something already inside (`winecfg`, `C:\...`) |
+| `winbox delete BOX` | delete it; files in its shared folder are kept |
+| `winbox setup` | get the newest Proton. Existing sandboxes keep the version they were made with |
+
+`proton=` also takes a plain Wine build: unpack it to `~/.local/share/winbox/runners/NAME`
+(so `NAME/bin/wine` exists), with DXVK in `NAME/dxvk` if you want 3D. Pick it before the
+sandbox's first run.
+
+A sandbox closes itself about a minute after its last window, once only background helpers are left.
+Changed settings apply the next time a program starts with no windows open. `linger=yes` turns the
+automatic closing off.
+
+If something won't start, look at `~/.local/share/winbox/boxes/BOX/last.log`.
+
+## Signing in with your normal browser
+
+When a program opens a web page, Winbox asks, then opens it in your usual browser, so saved
+logins and "Sign in with Google" work. Only `https` pages, and never from a `network=off` sandbox.
+The answer comes back as a special link. Say which kind a sandbox should receive:
+
+    winbox config fusion links=adskidmgr
+
+`browser=off` blocks this. `browser_sites=a.com,b.com` lists sites that open without asking.
+It goes through `open_shim.py` (inside) -> `browser.py` (outside) -> `winbox link`.
+
+`recipes/fusion.sh` installs Autodesk Fusion this way (needs a Wine 12 runner, see above).
+
+## What the walls do and don't stop
+
+Blocked: your files, other programs' processes, your desktop's message bus, this computer's
+localhost and (unless `full`) the home network. The Proton files are read-only to every sandbox.
+IPv6 is off inside. Name lookups go through this computer's normal DNS server.
+
+Not blocked:
+- **Screen and keyboard.** On X11, any program can read other windows, keys and the clipboard.
+- **Microphone,** if sound is on.
+- **Kernel and graphics driver bugs.** Use a virtual machine for anything you think is malware.
+
+A running sandbox uses about 660 MB of memory for Proton's runtime, on top of the program.
+
+## How it works
+
+`manager.py` is the main window. `gui.py` asks which sandbox to use, `core.py` copies the program into the box and starts one supervisor per running box.
+The supervisor starts `pasta` (private network) -> `walls.py` (firewall, shared memory off) -> `bwrap` -> Proton's
+container -> `agent.py`, which launches programs. Later programs join the same agent, because two
+wineservers on one registry would corrupt it. `windows.py` keeps floating panels with
+their main window and notices when a box has no windows left. `steady.c` (compiled on
+first use, needs `cc`) stops slow programs from throwing those panels to outdated places
+meanwhile, and tells them where their window is once it rests instead of at every step. Both also keep
+programs in the background from pulling themselves, or their floating panels, over the window you are using. `menu.py` turns Windows shortcuts into menu entries.
+
+## Tests
+
+Use an invisible display (`Xvfb :8 -ac -screen 0 1000x700x24`, then `DISPLAY=:8`), or windows pop up.
+
+    python3 tests/test_walls.py     # needs internet and a router page on port 80
+    python3 tests/test_boxes.py     # opens Notepad briefly
+    python3 tests/test_browser.py   # uses a stand-in browser
+    python3 tests/test_manager.py   # drives the Winbox window
+
+`tests/d3d.c` is a small Direct3D 11 check, built with any Windows cross-compiler.

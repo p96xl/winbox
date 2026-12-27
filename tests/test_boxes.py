@@ -1,0 +1,151 @@
+"""End-to-end checks using real Proton. Each test makes and deletes its own box."""
+import os, signal, sys, tempfile, time, unittest, uuid
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from winboxlib import core
+
+class Boxes(unittest.TestCase):
+    def box(self, **kw):
+        b = core.Box("test-" + uuid.uuid4().hex[:6]).create(**{"network": "off", **kw})
+        def clean():
+            if b.exists:
+                b.stop(); b.delete()
+            for f in b.shared.glob("*"): f.unlink()
+            if b.shared.exists(): b.shared.rmdir()
+        self.addCleanup(clean)
+        return b
+
+    def cmd(self, b, line):
+        b.launch("cmd", ["/c", line], wait=True)
+
+    def query(self, b):
+        self.cmd(b, r"reg query HKCU\Software\WinboxTest > W:\q.txt")
+        return (b.shared / "q.txt").read_text()
+
+    def test_registry_is_per_box_and_undo(self):
+        b = self.box()
+        self.cmd(b, r"reg add HKCU\Software\WinboxTest /v v /d first /f")
+        b.stopped(30).__enter__().close()
+        b.snapshot()
+        self.cmd(b, r"reg add HKCU\Software\WinboxTest /v v /d second /f")
+        self.assertIn("second", self.query(b))
+        b.stopped(30).__enter__().close()
+        b.undo()
+        self.assertIn("first", self.query(b))
+
+    def test_two_programs_share_a_running_box(self):
+        b = self.box()
+        b.launch("notepad")
+        self.cmd(b, r"tasklist > W:\t.txt")
+        self.assertIn("notepad.exe", (b.shared / "t.txt").read_text().lower())
+        self.assertTrue(b.running)
+        with self.assertRaises(core.WinboxError):
+            b.snapshot()
+        b.stop()
+        self.assertFalse(b.running)
+        self.cmd(b, "exit")     # still starts after a forced stop
+
+    def stop_saves(self, **kw):
+        b = self.box(**kw)
+        b.launch("notepad")
+        self.cmd(b, r"reg add HKLM\Software\WinboxStop /v v /d kept /f")
+        b.stop()
+        self.assertFalse(b.running)
+        self.cmd(b, r"reg query HKLM\Software\WinboxStop > W:\s.txt")
+        self.assertIn("kept", (b.shared / "s.txt").read_text())
+
+    def test_stop_keeps_registry_proton(self):
+        self.stop_saves()
+
+    @unittest.skipUnless((core.RUNNERS / "wine-12.0-rc2").exists(), "needs the plain Wine build")
+    def test_stop_keeps_registry_plain_wine(self):
+        self.stop_saves(proton="wine-12.0-rc2")
+
+    def test_sandbox_dies_with_its_supervisor(self):
+        self.dies("internet")
+
+    def test_sandbox_dies_with_its_supervisor_offline(self):
+        self.dies("off")
+
+    def dies(self, network):
+        b = self.box(network=network)
+        b.launch("notepad")
+        mark = str(b.home).encode()
+        def left():
+            n = 0
+            for p in Path("/proc").glob("[0-9]*/cmdline"):
+                try: n += mark in p.read_bytes()
+                except OSError: pass
+            return n
+        self.assertGreater(left(), 0)
+        os.kill(int((b.dir / "pid").read_text()), signal.SIGKILL)
+        end = time.time() + 5
+        while left() and time.time() < end: time.sleep(0.1)
+        self.assertEqual(left(), 0)
+
+    def test_leftover_helpers_do_not_keep_a_box_open(self):
+        os.environ["WINBOX_QUIET"] = "6"
+        self.addCleanup(os.environ.pop, "WINBOX_QUIET")
+        b = self.box()
+        # ping has no window; start returns at once, so this is a helper nobody is waiting for
+        self.cmd(b, "start /b ping -n 600 127.0.0.1")
+        time.sleep(4)
+        self.assertTrue(b.running)
+        end = time.time() + 35
+        while b.running and time.time() < end: time.sleep(0.5)
+        self.assertFalse(b.running)
+        self.assertIn("only background helpers left", b.log.read_text())
+
+    @staticmethod
+    def of(maps, b, name):
+        """Is this process called name, and does it belong to box b?"""
+        try:
+            pid = int(maps.parent.name)
+            if name not in (maps.parent / "comm").read_text():
+                return False
+            while pid > 1:
+                if pid == int((b.dir / "pid").read_text()):
+                    return True
+                pid = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError):
+            pass
+        return False
+
+    def test_open_window_keeps_a_box_open(self):
+        os.environ["WINBOX_QUIET"] = "3"
+        self.addCleanup(os.environ.pop, "WINBOX_QUIET")
+        b = self.box()
+        self.cmd(b, "start notepad")
+        time.sleep(20)
+        self.assertTrue(b.running)
+        # and the late-move filter is in place in it
+        maps = [f.read_text() for f in Path("/proc").glob("[0-9]*/maps") if self.of(f, b, "notepad")]
+        self.assertTrue(maps and any("steady.so" in m for m in maps))
+
+    def test_changed_settings_apply_once_only_helpers_are_left(self):
+        b = self.box()
+        self.cmd(b, "start /b ping -n 600 127.0.0.1")
+        b.configure(env={"WBTEST": "new"})
+        self.cmd(b, r"echo %WBTEST%> W:\e.txt")
+        self.assertIn("new", (b.shared / "e.txt").read_text())
+
+    def test_throwaway_deletes_itself(self):
+        b = self.box(temporary=True)
+        self.cmd(b, "exit")
+        end = time.time() + 30
+        while b.dir.exists() and time.time() < end: time.sleep(0.3)
+        self.assertFalse(b.dir.exists())
+
+    def test_original_file_is_not_exposed(self):
+        with tempfile.TemporaryDirectory() as t:
+            f, other = Path(t, "a.bat"), Path(t, "private.txt")
+            f.write_text("@dir /b %~dp0 > W:\\d.txt\r\n@echo changed > %0\r\n"); other.write_text("x")
+            before = f.read_text()
+            b = self.box()
+            b.launch(b.add_program(f), wait=True)
+            self.assertNotIn("private", (b.shared / "d.txt").read_text())
+            self.assertEqual(f.read_text(), before)
+
+if __name__ == "__main__":
+    unittest.main()
