@@ -1,5 +1,5 @@
 import argparse, json, sys
-from .core import NETWORKS, Box, WinboxError, all_boxes, ready
+from .core import FILES, NETWORKS, Box, WinboxError, all_boxes, ready
 
 
 def main():
@@ -17,6 +17,7 @@ def main():
     cmd("setup", "download or update Proton", False)
     q = cmd("new", "make a sandbox")
     q.add_argument("--network", choices=NETWORKS, default="internet")
+    q.add_argument("--files", choices=FILES, default="shared", help="which of your files it may use")
     q = cmd("run", "run a program file in a sandbox and wait for it")
     q.add_argument("file")
     q.add_argument("args", nargs=argparse.REMAINDER)
@@ -24,7 +25,7 @@ def main():
     q = cmd("exec", "run a command already inside the sandbox, such as regedit, winecfg or C:\\...")
     q.add_argument("args", nargs=argparse.REMAINDER)
     cmd("start").add_argument("app")
-    q = cmd("config", "show or change settings: winbox config BOX network=off sound=no env.NAME=value")
+    q = cmd("config", "show or change settings: winbox config BOX network=off files=folders sound=no env.NAME=value")
     q.add_argument("settings", nargs="*")
     cmd("stop", "force-close everything in a sandbox")
     cmd("snapshot", "save a copy to go back to")
@@ -67,7 +68,7 @@ def run(a):
         return deliver(a.url)
     b = Box(a.box)
     if a.cmd == "new":
-        b.create(network=a.network)
+        b.create(network=a.network, files=a.files)
         print("Made", b.name)
         return
     b.need()
@@ -101,7 +102,7 @@ def run(a):
                 new[k] = v
             elif k in ("browser_sites", "links"):
                 new[k] = [x for x in v.lower().split(",") if x]
-            elif k in ("network", "proton"):
+            elif k in ("network", "files", "proton"):
                 new[k] = v
             else:
                 raise WinboxError(f"Unknown setting: {k}")

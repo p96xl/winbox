@@ -1,7 +1,7 @@
 """Runs INSIDE the sandbox, in Proton's container (one per box). Takes launch requests from the host over a socket, so
 several programs can share one box (and one wineserver, which is what keeps the
 registry consistent). Exits, ending the sandbox, once every Windows program is gone."""
-import json, os, re, shutil, socket, subprocess, threading, time
+import json, os, re, shutil, socket, subprocess, sys, threading, time
 
 HOME = "/home/winbox"
 PREFIX = HOME + "/prefix"
@@ -49,6 +49,12 @@ def wineserver_alive():
     return False
 
 
+def end_windows():
+    """The clean way to end everything: wineserver saves the registry, then exits."""
+    ws = PROTON + ("/bin/wineserver" if PLAIN else "/files/bin/wineserver")
+    subprocess.run([ws, "-k"], env={**os.environ, "WINEPREFIX": PREFIX + "/pfx"}, timeout=10)
+
+
 prep = threading.Lock()
 booted = False
 
@@ -73,6 +79,12 @@ def prepare():
             open(HOME + "/.ready", "w").close()
         if not os.path.lexists(dos + "/w:"):
             os.symlink(HOME + "/Shared", dos + "/w:")
+        # H: is the user's own files, when the sandbox may see them.
+        if os.path.isdir(HOME + "/Linux") and os.listdir(HOME + "/Linux"):
+            if not os.path.lexists(dos + "/h:"):
+                os.symlink(HOME + "/Linux", dos + "/h:")
+        elif os.path.islink(dos + "/h:") and os.readlink(dos + "/h:") == HOME + "/Linux":
+            os.unlink(dos + "/h:")
         global booted
         if not booted:
             # Windows raises BootId at every start; Wine never does. Programs using Boost.Interprocess
@@ -113,9 +125,7 @@ def serve(conn):
                 say(status="busy", count=active - 1)
                 return
             if req.get("quit"):
-                # The clean way to end everything: wineserver saves the registry, then exits.
-                ws = PROTON + ("/bin/wineserver" if PLAIN else "/files/bin/wineserver")
-                subprocess.run([ws, "-k"], env={**os.environ, "WINEPREFIX": PREFIX + "/pfx"}, timeout=10)
+                end_windows()
                 say(status="quit")
                 return
             prepare()
@@ -136,6 +146,13 @@ def main():
     global active, last_busy
     os.makedirs(PREFIX + "/pfx" if PLAIN else PREFIX, exist_ok=True)
     os.makedirs(HOME + "/.steam", exist_ok=True)
+    if sys.argv[1:] == ["setup"]:       # only get Windows ready, see core.py
+        prepare()
+        end_windows()
+        end = time.time() + 15
+        while wineserver_alive() and time.time() < end:
+            time.sleep(0.1)
+        return
     s = socket.socket(socket.AF_UNIX)
     s.bind(SOCK)
     s.listen(8)

@@ -9,6 +9,7 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <link.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -141,10 +142,38 @@ static int in_between(Notify *n)
     return 1;
 }
 
+/* The mouse's back and forward buttons in Wine's open/save window. Windows has them there; Wine's window has the
+   same two arrows but does not listen to the mouse, so press its arrows. */
+typedef struct { int type; unsigned long serial; int send; void *display; XID window, root, sub; unsigned long time; int x, y, rx, ry; unsigned state, button; } Button;
+struct wide { uint16_t len, max; uint16_t *text; };       /* UNICODE_STRING */
+static int find_win32u(struct dl_phdr_info *i, size_t size, void *lib)
+{
+    const char *end = strrchr(i->dlpi_name, '/'); (void)size;
+    return end && !strcmp(end, "/win32u.so") && (*(void **)lib = dlopen(i->dlpi_name, RTLD_LAZY | RTLD_NOLOAD));
+}
+static void back_button(unsigned button)
+{
+    static int tried; static void *(*front)(void); static int (*name)(void *, int, struct wide *);
+    static void *(*child)(void *, void *, struct wide *, struct wide *, unsigned); static int (*post)(void *, unsigned, uintptr_t, intptr_t);
+    static uint16_t bar[] = u"ToolbarWindow32", got[32]; struct wide n = { 0, sizeof(got), got }, b = { sizeof(bar) - 2, sizeof(bar), bar }, any = { 0, 0, 0 };
+    if (button != 8 && button != 9) return;
+    if (!tried) {
+        void *lib = 0;
+        dl_iterate_phdr(find_win32u, &lib);
+        if (lib) { front = dlsym(lib, "NtUserGetForegroundWindow"); name = dlsym(lib, "NtUserGetClassName"); child = dlsym(lib, "NtUserFindWindowEx"); post = dlsym(lib, "NtUserPostMessage"); }
+        tried = 1;
+    }
+    if (!front || !name || !child || !post) return;
+    void *w = front();
+    if (!w || name(w, 0, &n) != 6 || memcmp(got, u"#32770", 12) || !child(w, 0, &b, &any, 0)) return;     /* a dialog with arrows */
+    post(w, 0x111, button == 8 ? 201 : 202, 0);      /* WM_COMMAND, back or forward */
+}
+
 int XCheckIfEvent(void *d, void *event, int (*want)(void *, void *, char *), char *arg)
 {
     REAL(XCheckIfEvent); int r;
     while ((r = next(d, event, want, arg)) && in_between(event));
+    if (r && *(int *)event == 4) back_button(((Button *)event)->button);
     return r;
 }
 

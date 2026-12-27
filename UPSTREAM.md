@@ -115,3 +115,14 @@ installs, signs in through the normal browser, opens a design with a working 3D 
   A plain program (`tests/front.c`, six ways of asking) is refused by Wine itself.
 - **Winbox:** `steady.c` turns such requests from the background into a taskbar highlight and drops "above everything" restacking.
 - **Separate and certain:** floating panels the window manager does not manage stay above all windows. `windows.py` cuts out the covered parts.
+
+### 9. The mouse's back and forward buttons do nothing in the open/save window (2026-12-27)
+
+- **Seen:** in Wine's `IFileOpenDialog` window (12.0-rc2, Staging and GE-Proton11), although its Back and Forward arrows work.
+- **Reproduce:** `tests/filedialog.c`, then press mouse button 8 or 9 once it has moved to C:\.
+- **Winbox:** `steady.c` presses the arrows instead.
+
+### 10. Fusion's Preferences take 42 s to open (2026-12-27, cause not found yet)
+
+- **Known:** 16:56:38 command, 16:57:20 window, processor nearly idle meanwhile, and Fusion logs a hang. So it waits for something.
+- **Next:** `tests/stuck_where.py` lists the code the main thread waits in.

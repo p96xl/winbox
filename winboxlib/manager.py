@@ -5,7 +5,7 @@ import gi
 gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
-from .core import LIB, NETWORKS, TYPES, Box, WinboxError, all_boxes, ready, runners
+from .core import FILES, FILES_HINT, LIB, NETWORKS, TYPES, Box, WinboxError, all_boxes, ready, runners
 
 TOOLS = [("Remove programs", ["uninstaller"]), ("Control Panel", ["control"]), ("Task Manager", ["taskmgr"]),
          ("Registry Editor", ["regedit"]), ("Wine settings", ["winecfg"])]
@@ -114,7 +114,7 @@ class Manager(Gtk.ApplicationWindow):
         self.stop_btn = Gtk.Button(label="Close all programs", valign=Gtk.Align.CENTER)
         self.stop_btn.connect("clicked", self.stop)
         folder = Gtk.Button(label="Shared folder", valign=Gtk.Align.CENTER)
-        folder.set_tooltip_text("The only folder this sandbox shares with Linux. Programs see it as drive W:")
+        folder.set_tooltip_text("This sandbox's own folder in your home folder. Programs see it as drive W:")
         folder.connect("clicked", self.open_folder)
         top.pack_end(self.menu_button(), 0, 0, 0)
         top.pack_end(folder, 0, 0, 0)
@@ -145,9 +145,15 @@ class Manager(Gtk.ApplicationWindow):
         self.net = Gtk.ComboBoxText(hexpand=True)
         for k, text in NETWORKS.items():
             self.net.append(k, text)
+        self.files = Gtk.ComboBoxText()
+        for k, text in FILES.items():
+            self.files.append(k, text)
+        self.files_hint = label("", dim=True, wrap=True, max_width_chars=38)
+        self.files.connect("changed", lambda w: self.files_hint.set_text(FILES_HINT[w.get_active_id()]))
         self.wine = Gtk.ComboBoxText()
         self.sound, self.web, self.linger = (Gtk.Switch(halign=Gtk.Align.START) for _ in range(3))
         rows = [("Network", self.net, "What programs in this sandbox may reach"),
+                ("My files", self.files, self.files_hint),
                 ("Sound and microphone", self.sound, "Programs that can play sound can also use the microphone"),
                 ("Open web pages in your browser", self.web, "Winbox asks before it opens anything"),
                 ("Keep running in the background", self.linger, "Otherwise it closes about a minute after its last window"),
@@ -155,11 +161,12 @@ class Manager(Gtk.ApplicationWindow):
         for i, (name, w, hint) in enumerate(rows):
             t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
             t.pack_start(label(name), 0, 0, 0)
-            t.pack_start(label(hint, dim=True, wrap=True, max_width_chars=38), 0, 0, 0)
+            t.pack_start(hint if isinstance(hint, Gtk.Label) else label(hint, dim=True, wrap=True, max_width_chars=38), 0, 0, 0)
             w.set_valign(Gtk.Align.CENTER)
             g.attach(t, 0, i, 1, 1)
             g.attach(w, 1, i, 1, 1)
         self.net.connect("changed", lambda w: self.save(network=w.get_active_id()))
+        self.files.connect("changed", lambda w: self.save(files=w.get_active_id()))
         self.wine.connect("changed", lambda w: self.save(proton=w.get_active_id()))
         self.sound.connect("notify::active", lambda w, _: self.save(sound=w.get_active()))
         self.linger.connect("notify::active", lambda w, _: self.save(linger=w.get_active()))
@@ -251,6 +258,7 @@ class Manager(Gtk.ApplicationWindow):
         self.stop_btn.set_visible(run)
         self.undo_item.set_sensitive(any(not s.name.endswith("-before-undo") for s in box.snapshots()))
         self.net.set_active_id(c["network"])
+        self.files.set_active_id(c["files"])
         self.wine.remove_all()
         for n in dict.fromkeys([*runners(), c["proton"] or ""]):
             if n:
@@ -395,16 +403,23 @@ class Manager(Gtk.ApplicationWindow):
         for k, text in NETWORKS.items():
             net.append(k, text)
         net.set_active_id("internet")
-        for i, (t, w) in enumerate((("Name", name), ("Network", net))):
+        for i, (t, w) in enumerate((("Name", name), ("Network", net), ("My files", files))):
             g.attach(label(t), 0, i, 1, 1)
             g.attach(w, 1, i, 1, 1)
+        files = Gtk.ComboBoxText()
+        for k, text in FILES.items():
+            files.append(k, text)
+        files.set_active_id("shared")
+        hint = label(FILES_HINT["shared"], dim=True, wrap=True, max_width_chars=40)
+        files.connect("changed", lambda w: hint.set_text(FILES_HINT[w.get_active_id()]))
         problem = label("", wrap=True, max_width_chars=40)
-        g.attach(problem, 0, 2, 2, 1)
+        g.attach(hint, 0, 3, 2, 1)
+        g.attach(problem, 0, 4, 2, 1)
         d.get_content_area().add(g)
         d.show_all()
         while d.run() == Gtk.ResponseType.OK:
             try:
-                self.box = Box(re.sub(r"\s+", "-", name.get_text().strip().lower())).create(network=net.get_active_id())
+                self.box = Box(re.sub(r"\s+", "-", name.get_text().strip().lower())).create(network=net.get_active_id(), files=files.get_active_id())
                 self.state = None
                 self.refresh()
                 break

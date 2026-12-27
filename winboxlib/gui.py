@@ -3,7 +3,7 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk
-from .core import NETWORKS, Box, WinboxError, all_boxes, looks_multi_file, suggest_name
+from .core import FILES, FILES_HINT, NETWORKS, Box, WinboxError, all_boxes, looks_multi_file, suggest_name
 
 
 class Dialog(Gtk.Window):
@@ -59,6 +59,23 @@ class Dialog(Gtk.Window):
         self.netrow.pack_start(self.net, 1, 1, 0)
         v.pack_start(self.netrow, 0, 0, 0)
 
+        self.files = Gtk.ComboBoxText()
+        for k, label in FILES.items():
+            self.files.append(k, label)
+        self.files.set_active_id("shared")
+        self.filesrow = Gtk.Box(spacing=12)
+        self.filesrow.pack_start(Gtk.Label(label="My files", xalign=0), 0, 0, 0)
+        self.filesrow.pack_start(self.files, 1, 1, 0)
+        v.pack_start(self.filesrow, 0, 0, 0)
+        same = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+        for r in (self.netrow, self.filesrow):
+            same.add_widget(r.get_children()[0])
+        self.warn = Gtk.Label(xalign=0, wrap=True, max_width_chars=44)
+        self.warn.get_style_context().add_class("dim-label")
+        v.pack_start(self.warn, 0, 0, 0)
+        self.files.connect("changed", lambda w: self.warn.set_text(FILES_HINT[w.get_active_id()]))
+        self.warn.set_text(FILES_HINT["shared"])
+
         self.folder = Gtk.CheckButton(label="Also copy the files next to it")
         self.folder.set_tooltip_text(f"Copies everything in {Path(path).parent} into the sandbox")
         v.pack_start(self.folder, 0, 0, 0)
@@ -94,16 +111,17 @@ class Dialog(Gtk.Window):
     def refresh(self, *_):
         self.name.set_sensitive(self.new.get_active())
         self.pick.set_sensitive(self.old.get_active())
-        self.netrow.set_sensitive(not self.old.get_active())   # an existing box keeps its settings
+        for r in (self.netrow, self.filesrow, self.warn):     # an existing box keeps its settings
+            r.set_sensitive(not self.old.get_active())
 
     def run(self, *_):
-        folder, net = self.folder.get_active(), self.net.get_active_id()
+        folder, new = self.folder.get_active(), {"network": self.net.get_active_id(), "files": self.files.get_active_id()}
         if self.old.get_active():
             name, make = self.pick.get_active_id(), None
         elif self.temp.get_active():
-            name, make = "temp-" + uuid.uuid4().hex[:8], {"network": net, "temporary": True}
+            name, make = "temp-" + uuid.uuid4().hex[:8], {**new, "temporary": True}
         else:
-            name, make = self.name.get_text().strip(), {"network": net}
+            name, make = self.name.get_text().strip(), new
         try:
             box = Box(name)
             if make is not None and box.exists:

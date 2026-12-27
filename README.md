@@ -5,8 +5,8 @@ Proton does the translating; Linux namespaces (bubblewrap) do the containing.
 
 ![The Winbox window](docs/manager.png)
 
-Each sandbox has its own C: drive, registry and network. `~/WinApps/<sandbox>` is its only
-shared folder, and shows up inside as drive **W:**.
+Each sandbox has its own C: drive, registry and network. Its shared folder is `~/WinApps/<sandbox>`, which
+shows up inside as drive **W:**. You choose whether it may also use your own files.
 
 ## Install
 
@@ -26,6 +26,19 @@ Winbox and keeps your sandboxes.
 - Installed programs show up in your **app menu** and in Winbox.
 - Open **Winbox** to change settings, save a copy and go back to it, remove programs or delete a sandbox.
 
+## Your files
+
+**My files** in a sandbox's settings decides what programs in it can reach:
+
+- **Only its own shared folder** (standard): nothing else of yours.
+- **My Documents, Downloads, Pictures...**: these become the Windows Documents, Downloads, Music, Pictures and Videos
+  folders, so programs open and save there directly. They are on drive **H:** too, with your desktop.
+- **My home folder**: drive **H:** also has nearly everything else in your home folder. Hidden files and folders, `~/bin`, `~/snap`
+  and other sandboxes stay out of reach, because they hold passwords, keys and things that run by themselves.
+
+With the last two, a program can also change or delete those files, and saved copies of a sandbox do not include them.
+Use them for programs you trust. The change applies the next time the sandbox starts.
+
 Not every Windows program works. Winbox is new and has been used mostly on X11; the Wayland session is untested.
 
 ## Terminal commands
@@ -34,7 +47,7 @@ Not every Windows program works. Winbox is new and has been used mostly on X11; 
 |---|---|
 | `winbox` | open the window |
 | `winbox list` | sandboxes and their programs |
-| `winbox config BOX network=off` | `internet` (home network blocked), `off` or `full`; also `sound=no`, `proton=NAME`, `env.NAME=value` |
+| `winbox config BOX network=off` | `internet` (home network blocked), `off` or `full`; also `files=shared`, `folders` or `home`, `sound=no`, `proton=NAME`, `env.NAME=value` |
 | `winbox snapshot BOX` / `winbox undo BOX` | save a copy / go back to it |
 | `winbox stop BOX` | force-close a frozen program |
 | `winbox exec BOX regedit` | run something already inside (`winecfg`, `C:\...`) |
@@ -66,7 +79,7 @@ It goes through `open_shim.py` (inside) -> `browser.py` (outside) -> `winbox lin
 
 ## What the walls do and don't stop
 
-Blocked: your files, other programs' processes, your desktop's message bus, this computer's
+Blocked: your files (unless you allow them, see above), other programs' processes, your desktop's message bus, this computer's
 localhost and (unless `full`) the home network. The Proton files are read-only to every sandbox.
 IPv6 is off inside. Name lookups go through this computer's normal DNS server.
 
@@ -86,7 +99,7 @@ wineservers on one registry would corrupt it. `windows.py` keeps floating panels
 their main window and notices when a box has no windows left. `steady.c` (compiled on
 first use, needs `cc`) stops slow programs from throwing those panels to outdated places
 meanwhile, and tells them where their window is once it rests instead of at every step. Both also keep
-programs in the background from pulling themselves, or their floating panels, over the window you are using. `menu.py` turns Windows shortcuts into menu entries.
+programs in the background from pulling themselves, or their floating panels, over the window you are using. It also makes the mouse's back and forward buttons work in open/save windows. `menu.py` turns Windows shortcuts into menu entries.
 
 ## Tests
 
@@ -97,4 +110,8 @@ Use an invisible display (`Xvfb :8 -ac -screen 0 1000x700x24`, then `DISPLAY=:8`
     python3 tests/test_browser.py   # uses a stand-in browser
     python3 tests/test_manager.py   # drives the Winbox window
 
-`tests/d3d.c` is a small Direct3D 11 check, built with any Windows cross-compiler.
+`tests/d3d.c` is a small Direct3D 11 check and `tests/filedialog.c` opens an open/save window; build them with any Windows cross-compiler.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Written with the help of an AI assistant (Claude).

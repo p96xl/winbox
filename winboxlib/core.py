@@ -12,7 +12,12 @@ PASTA = DATA / "tools/passt/usr/bin/pasta"
 DNS = "169.254.1.53"
 HOST = "169.254.1.1"    # pasta maps its gateway to this computer's localhost; walls.py blocks it
 NETWORKS = {"internet": "Internet only (home network blocked)", "off": "No network", "full": "Internet and home network"}
-DEFAULTS = {"network": "internet", "sound": True, "proton": None, "browser": "ask", "browser_sites": [], "links": [], "linger": False, "env": {}, "temporary": False}
+FILES = {"shared": "Only its own shared folder", "folders": "My Documents, Downloads, Pictures...", "home": "My home folder"}
+FILES_HINT = {"shared": "Programs can't see your other files.",
+              "folders": "Programs can read, change and delete files in these folders.",
+              "home": "Programs can read, change and delete nearly everything you have. Hidden files stay hidden."}
+USER_HOME = Path(os.environ.get("WINBOX_HOME") or Path.home())
+DEFAULTS = {"network": "internet", "files": "shared", "sound": True, "proton": None, "browser": "ask", "browser_sites": [], "links": [], "linger": False, "env": {}, "temporary": False}
 TYPES = (".exe", ".msi", ".bat", ".cmd")
 H = "/home/winbox"
 QUIET = int(os.environ.get("WINBOX_QUIET", 60))     # seconds; tests use less
@@ -84,6 +89,8 @@ class Box:
         c = {**(self.config if self.exists else DEFAULTS), **kw}
         if c["network"] not in NETWORKS:
             raise WinboxError("network must be one of: " + ", ".join(NETWORKS))
+        if c["files"] not in FILES:
+            raise WinboxError("files must be one of: " + ", ".join(FILES))
         if c["proton"]:
             runner_dir(c["proton"])
         write_json(self.dir / "config.json", c)
@@ -250,7 +257,7 @@ class Box:
             with open(self.log, "w") as log:
                 p = subprocess.Popen([sys.executable, str(LIB.parent / "winbox"), "_supervise", self.name],
                                      stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
-            end = time.time() + 30
+            end = time.time() + 120     # normally a second or two; longer when Windows is set up first
             while time.time() < end and p.poll() is None:
                 if s := self._dial():
                     return s
@@ -265,6 +272,16 @@ class Box:
             page = self.run / "steady"
             page.unlink(missing_ok=True)
             page.write_bytes(bytes(4096))
+            settled, wine = self.home / ".settled", self.config["proton"] or newest_proton()
+            if self.config["files"] != "shared" and not (settled.is_file() and settled.read_text() == wine):
+                # Setting up or updating Windows creates folders of its own in Documents. Let that happen before
+                # the user's real folders are laid over them.
+                settled.unlink(missing_ok=True)
+                q = subprocess.Popen(command(self, Path(tmp), setup=True), preexec_fn=lambda: LIBC.prctl(1, signal.SIGKILL))
+                signal.signal(signal.SIGTERM, lambda *_: (q.kill(), sys.exit(1)))
+                if q.wait(110):
+                    raise WinboxError("Windows setup failed")
+                settled.write_text(wine)
             # If this process dies, however abruptly, the kernel closes the sandbox too.
             p = subprocess.Popen(command(self, Path(tmp)), preexec_fn=lambda: LIBC.prctl(1, signal.SIGKILL))
             signal.signal(signal.SIGTERM, lambda *_: p.terminate())
@@ -391,6 +408,59 @@ def steady():
     return None
 
 
+def user_folders():
+    """This user's Documents, Downloads and so on, as {Windows name: folder}, whatever they are called here."""
+    out = {}
+    for win, key in (("Desktop", "DESKTOP"), ("Documents", "DOCUMENTS"), ("Downloads", "DOWNLOAD"), ("Music", "MUSIC"),
+                     ("Pictures", "PICTURES"), ("Videos", "VIDEOS")):
+        try:
+            d = subprocess.run(["xdg-user-dir", key], capture_output=True, text=True).stdout.strip()
+        except OSError:
+            d = ""
+        d = Path(d or USER_HOME / win).resolve()
+        # A folder that isn't set up is reported as the home folder itself.
+        if d.is_dir() and d not in (USER_HOME.resolve(), Path.home().resolve(), Path("/")):
+            out[win] = d
+    return out
+
+
+def files_for(box):
+    """Mounts for the box's "files" setting. Laid over the Windows folders only while the box runs: what those hold
+    themselves is untouched and comes back when the setting is turned off. Snapshots never include your files."""
+    mode = box.config["files"]
+    if mode == "shared":
+        return []
+    mine, show = user_folders(), {}
+    if mode == "home":
+        # Not the home folder itself: a program that can write .bashrc or .config is out of its sandbox. Also left
+        # out are ~/bin, whose programs you run by name, and the shared folders of other sandboxes.
+        for p in sorted(USER_HOME.iterdir()):
+            real = p.resolve()
+            if not p.name.startswith(".") and p.name not in ("bin", "snap") and real != SHARED.resolve() and real.exists() \
+                    and not any(x.startswith(".") for x in real.parts):
+                show[p.name] = real
+    for win, d in mine.items():
+        show.setdefault(d.name if d.name not in show or show[d.name] == d else win, d)
+    # A temporary place, so no empty folders are left behind in the box.
+    a = ["--tmpfs", f"{H}/Linux"] + [x for name, d in show.items() for x in ("--bind-try", d, f"{H}/Linux/{name}")]
+    places = [(d, f"{H}/Linux/{name}") for name, d in show.items()]
+    for user in ("steamuser", "winbox"):
+        for win, d in mine.items():
+            # Not the desktop: installers would litter it with shortcuts that don't work.
+            spot = box.home / "prefix/pfx/drive_c/users" / user / win
+            if win != "Desktop" and spot.is_dir() and not spot.is_symlink():
+                inside = f"{H}/{spot.relative_to(box.home)}"
+                a += ["--bind-try", d, inside]
+                places.append((d, inside))
+    # Winbox itself and its data must not be changeable from inside, wherever they are.
+    for keep in (LIB.parent, DATA.resolve(), SHARED.resolve()):
+        for d, inside in places:
+            if keep.is_relative_to(d) and keep.exists():
+                a += ["--ro-bind", keep, f"{inside}/{keep.relative_to(d)}"] if keep == LIB.parent else \
+                    ["--tmpfs", f"{inside}/{keep.relative_to(d)}"]
+    return a
+
+
 def cpu_time(pid):
     """Seconds of processor time used so far by a process and everything below it."""
     kids, ticks = {}, {}
@@ -456,7 +526,7 @@ def base_sandbox():
     return a
 
 
-def command(box, tmp):
+def command(box, tmp, setup=False):
     c = box.config
     files = {
         "passwd": f"winbox:x:1000:1000:winbox:{H}:/bin/sh\nnobody:x:65534:65534::/:/bin/false\n",
@@ -478,6 +548,8 @@ def command(box, tmp):
           "--ro-bind", LIB / "agent.py", "/opt/winbox/agent.py",
           "--ro-bind", LIB / "open_shim.py", "/opt/winbox/bin/xdg-open", "--ro-bind", RUNTIME / "umu", "/opt/winbox/runtime/umu",
           "--ro-bind", runner_dir(proton), "/opt/winbox/proton"]
+    if not setup:
+        a += files_for(box)
     if lib := steady():
         a += ["--ro-bind", lib, "/opt/winbox/steady.so"]
     # Proton's container locks this file; give each box its own so the runtime stays read-only.
@@ -516,7 +588,7 @@ def command(box, tmp):
         a += ["--setenv", k, v]
     a += ["--chdir", H]
     prog = ["/opt/winbox/runtime/umu/steamrt4/_v2-entry-point", "--verb=waitforexitandrun", "--",
-            "/usr/bin/python3", "-I", "/opt/winbox/agent.py"]
+            "/usr/bin/python3", "-I", "/opt/winbox/agent.py", *["setup"] * setup]
     if c["network"] == "off":
         a += ["--unshare-net"]
         pre = [own("unshare"), "--user", "--map-root-user", "--"]

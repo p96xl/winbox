@@ -1,5 +1,5 @@
 """End-to-end checks using real Proton. Each test makes and deletes its own box."""
-import os, signal, sys, tempfile, time, unittest, uuid
+import os, shutil, signal, sys, tempfile, time, unittest, uuid
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -129,6 +129,48 @@ class Boxes(unittest.TestCase):
         b.configure(env={"WBTEST": "new"})
         self.cmd(b, r"echo %WBTEST%> W:\e.txt")
         self.assertIn("new", (b.shared / "e.txt").read_text())
+
+    def test_files_setting(self):
+        """shared: nothing of the user's; folders: their Documents and so on; home: more, but nothing hidden."""
+        t = Path(tempfile.mkdtemp(prefix="wbhome-")); self.addCleanup(shutil.rmtree, t)
+        for d in (".config", ".ssh", "Dokumente", "Downloads", "Projects", "bin"): (t / d).mkdir()
+        (t / ".config/user-dirs.dirs").write_text('XDG_DOCUMENTS_DIR="$HOME/Dokumente"\nXDG_DOWNLOAD_DIR="$HOME/Downloads"\nXDG_MUSIC_DIR="$HOME/"\n')
+        for f in ("Dokumente/mine.txt", ".ssh/key", "Projects/p.txt", "bin/tool"): (t / f).write_text("x")
+        old = core.USER_HOME, core.user_folders
+        self.addCleanup(lambda: (setattr(core, "USER_HOME", old[0]), setattr(core, "user_folders", old[1])))
+        env = {"WINBOX_HOME": str(t), "XDG_CONFIG_HOME": str(t / ".config")}
+        b = self.box()
+        look = r"(dir /b C:\users\%USERNAME%\Documents & dir /b H:\ & dir /b H:\Projects & dir /b /a H:\.ssh & echo end) > W:\see.txt 2>nul"
+        fake = tempfile.TemporaryDirectory(); self.addCleanup(fake.cleanup)
+        # xdg-user-dir reads $HOME from its file: give the supervisor one that answers for the pretend home
+        (Path(fake.name) / "xdg-user-dir").write_text(f"#!/bin/sh\nHOME={t} XDG_CONFIG_HOME={t}/.config exec /usr/bin/xdg-user-dir \"$@\"\n")
+        (Path(fake.name) / "xdg-user-dir").chmod(0o755)
+        os.environ.update(WINBOX_HOME=str(t), PATH=fake.name + ":" + os.environ["PATH"])
+        self.addCleanup(lambda: (os.environ.pop("WINBOX_HOME"), os.environ.update(PATH=os.environ["PATH"].split(":", 1)[1])))
+        seen = {}
+        for mode in ("shared", "folders", "home", "shared"):
+            b.configure(files=mode)
+            self.cmd(b, look)
+            if mode != "shared": self.cmd(b, r"echo hi> C:\users\%USERNAME%\Documents\from-" + mode + ".txt")
+            b.stop()
+            seen[mode] = (b.shared / "see.txt").read_text().split()
+            base = seen.setdefault("base", seen["shared"])
+        self.assertEqual(seen["shared"], seen["base"])      # the same again once switched off
+        self.assertNotIn("mine.txt", seen["shared"])
+        self.assertIn("mine.txt", seen["folders"]); self.assertIn("Downloads", seen["folders"])
+        self.assertNotIn("Projects", seen["folders"]); self.assertNotIn("p.txt", seen["folders"])
+        self.assertIn("mine.txt", seen["home"]); self.assertIn("p.txt", seen["home"])
+        self.assertFalse({"key", ".ssh", ".config", "bin"} & set(seen["home"]))
+        self.assertEqual((t / "Dokumente/from-folders.txt").read_text().strip(), "hi")
+        self.assertTrue((t / "Dokumente/from-home.txt").exists())
+        # Windows must not leave folders of its own in the user's Documents, not even when a sandbox starts out this way
+        new = self.box(files="folders", temporary=True); self.cmd(new, r"echo new> C:\users\%USERNAME%\Documents\new.txt")
+        end = time.time() + 20
+        while new.exists and time.time() < end: time.sleep(.2)      # it deletes itself
+        self.assertEqual(sorted(f.name for f in (t / "Dokumente").iterdir()), ["from-folders.txt", "from-home.txt", "mine.txt", "new.txt"])
+        self.assertFalse(list(b.home.rglob("from-*.txt")))  # really in the user's folder, not in the box
+        b.delete()
+        self.assertTrue((t / "Dokumente/mine.txt").exists() and (t / "Projects/p.txt").exists())
 
     def test_throwaway_deletes_itself(self):
         b = self.box(temporary=True)
