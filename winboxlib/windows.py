@@ -301,7 +301,17 @@ class Follower:
     def in_use(self):
         """Note whether one of the box's windows is the active one (or none is)."""
         active = (self.k.prop(self.k.root.value, "_NET_ACTIVE_WINDOW", 1) + [0])[0]
-        self.page.front.active = not active or self.b.owns(active)
+        mine = self.b.owns(active)
+        # A program the user just started may come to the front, until it has been there.
+        try:
+            started = os.stat(self.launched).st_mtime
+        except OSError:
+            started = 0
+        if started != self.started:
+            self.started, self.fresh = started, True
+        if mine:
+            self.fresh = False
+        self.page.front.active = not active or mine or self.fresh
 
     def clip(self):
         """Cut away the parts of floating panels that windows in front of their main window cover."""
@@ -406,6 +416,7 @@ def watch(supervisor, report, shared=""):
     k = Desk()
     box = Box(k, supervisor)
     f = Follower(box, table(shared))
+    f.launched, f.started, f.fresh = os.path.join(os.path.dirname(report), "launched"), 0, True
     k.x.XSelectInput(k.d, k.root, L(1 << 19 | 1 << 22))       # SubstructureNotify, PropertyChange
     e, dirty, next_count, look = Event(), 0.0, 0.0, True
     f.rescan()
@@ -437,6 +448,7 @@ def watch(supervisor, report, shared=""):
         f.settle(now)
         if now >= next_count:
             next_count = now + 2
+            f.in_use()
             try:
                 with open(report + ".tmp", "w") as r:
                     r.write(str(box.count()))

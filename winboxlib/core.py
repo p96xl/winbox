@@ -220,6 +220,7 @@ class Box:
 
     def request(self, req, wait=False, on_status=lambda s: None):
         self.refresh()
+        (self.dir / "launched").touch()     # its window may come to the front, see windows.py
         for _ in range(3):
             conn = self._connect(on_status)
             conn.sendall((json.dumps(req) + "\n").encode())

@@ -122,7 +122,9 @@ installs, signs in through the normal browser, opens a design with a working 3D 
 - **Reproduce:** `tests/filedialog.c`, then press mouse button 8 or 9 once it has moved to C:\.
 - **Winbox:** `steady.c` presses the arrows instead.
 
-### 10. Fusion's Preferences take 42 s to open (2026-12-27, cause not found yet)
+### 10. Fusion's Preferences take 42 s to open (2026-12-27): not a Wine bug
 
-- **Known:** 16:56:38 command, 16:57:20 window, processor nearly idle meanwhile, and Fusion logs a hang. So it waits for something.
-- **Next:** `tests/stuck_where.py` lists the code the main thread waits in.
+- `recipes/fusion.sh` stops `ADPClientService.exe`, Autodesk's usage-tracking service, from starting. Preferences asks it whether
+  the user agreed to tracking and waits about 11 s, then 30 s (`CommunicationTimeOut` in `AdpSDKGlobal.config`).
+- With the same registry the service ends at once with code 53; in a sandbox without that setting it runs.
+- Found with `tests/stuck_where.py` and Fusion's log ("[ADP] Blocked while refreshing preferences").

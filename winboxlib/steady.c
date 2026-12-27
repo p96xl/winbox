@@ -177,6 +177,18 @@ int XCheckIfEvent(void *d, void *event, int (*want)(void *, void *, char *), cha
     return r;
 }
 
+/* A window that opens while another program is in use must not take over either. User time 0 is the standard way
+   to tell the window manager "show it, but leave the focus where it is". */
+int XMapWindow(void *d, XID w)
+{
+    REAL(XMapWindow); unsigned long zero = 0, prop;
+    static unsigned long (*atom)(void *, const char *, int); static int (*set)(void *, XID, unsigned long, unsigned long, int, int, void *, int);
+    if (in_background() && (atom || (atom = real("XInternAtom"))) && (set || (set = real("XChangeProperty")))) {
+        prop = atom(d, "_NET_WM_USER_TIME", 0); set(d, w, prop, 6, 32, 0, &zero, 1);     /* 6: CARDINAL */
+    }
+    return next(d, w);
+}
+
 /* Wine asks for the front in a way that says "the user picked this in a taskbar", which window managers obey.
    From the background, ask as an ordinary program with an old time stamp: the taskbar entry gets highlighted. */
 typedef struct { int type; unsigned long serial; int send; void *display; XID window; unsigned long what; int format; long l[5]; } Message;

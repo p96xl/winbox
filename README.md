@@ -109,6 +109,7 @@ Use an invisible display (`Xvfb :8 -ac -screen 0 1000x700x24`, then `DISPLAY=:8`
     python3 tests/test_boxes.py     # opens Notepad briefly
     python3 tests/test_browser.py   # uses a stand-in browser
     python3 tests/test_manager.py   # drives the Winbox window
+    python3 tests/test_front.py     # on an empty display of its own; needs muffin or metacity
 
 `tests/d3d.c` is a small Direct3D 11 check and `tests/filedialog.c` opens an open/save window; build them with any Windows cross-compiler.
 
