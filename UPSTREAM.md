@@ -155,3 +155,10 @@ installs, signs in through the normal browser, opens a design with a working 3D 
 - **Likely cause:** the copy from the child's surface to the window runs before the X server has carried out the swap. Not proven.
 - **In winbox:** `vblank_mode=0` for plain Wine. Side effect: programs that wait for the screen draw as fast as they can.
 - **Still to check:** unpatched Wine 12, a WineHQ build, a second driver, what Proton does differently, existing reports.
+
+### 13. Drawing straight to the visible picture loses the rest of it on Proton (2026-12-27, needs more checking)
+
+- **Test:** `tests/glfront.c`: a blue picture is swapped, then a red square goes to `GL_FRONT` with `glFlush`.
+- **Wine 12.0-rc2 Staging:** red square on blue, 6 of 6, in a top-level and in a child window.
+- **GE-Proton11-20:** the red square shows but the blue is gone, 6 of 6.
+- **Only on an invisible display with software OpenGL so far.** Not the cause of Fusion's missing hover and selection highlights on Wine 12.
