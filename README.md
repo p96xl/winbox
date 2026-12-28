@@ -41,9 +41,11 @@ nothing special, no script and no patches:
 3. Sign in through your own browser when Fusion asks.
 
 3D is drawn by your graphics card. The installer's progress bar can stay on "Setting Up" for a long time after Fusion itself
-is installed. If it stays below 10% for more than a few minutes, close it, delete the sandbox and run the installer again: that
-happened in 2 of 5 tries on a fresh Ubuntu 26.04 in a virtual machine. Checked with Fusion 2707.1.38 on GE-Proton11-20, an AMD graphics card and Linux Mint 22.3; Autodesk does not
-support Linux, so an update of theirs can still break something.
+is installed: look for Autodesk Fusion in your app menu. If it isn't there after half an hour, delete the sandbox and run the
+installer again; it got stuck in 2 of 5 tries on a fresh Ubuntu 26.04 in a virtual machine.
+
+Checked with Fusion 2707.1.38 on GE-Proton11-20, an AMD graphics card and Linux Mint 22.3. Autodesk does not support Linux,
+so an update of theirs can still break something.
 
 Work in progress: Fusion can stop responding for a while when you save a large design (about 15 seconds for a 280 MB one).
 Give it a moment. The upload after that runs in the background.

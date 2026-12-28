@@ -171,7 +171,7 @@ selection highlights are missing; here they show. Started twice on a display wit
 
 ### 15. Autodesk's installer sometimes stops with "Paths don't have the same drive" (2026-12-28)
 
-- **Seen:** Ubuntu 26.04 in a virtual machine, 2 of 5 tries; never in 4 on Mint 22.3. The bar stays at 7%.
+- **Seen:** Ubuntu 26.04 in a virtual machine, 2 of 5 tries; never in 4 on Mint 22.3. The bar just stops (at 7%), without a message; it is as low in installs that go well.
 - **Likely, not proven:** a race in Python's `ntpath.realpath`, which the installer uses from five threads. If another thread makes the
   parent folder between its two checks, the error changes from 3 to 2 and the path keeps its `\\?\` prefix. Real Windows could hit it too.
 
