@@ -138,3 +138,20 @@ installs, signs in through the normal browser, opens a design with a working 3D 
   Linux an empty send always succeeds, so the event is never armed and curl waits for its timeout.
 - **Checked:** making an empty send on a full stream socket fail with EAGAIN (in `steady.c`) gives 2.4 to 3.7 MB/s.
 - `tests/test_steady.py` shows the Linux behaviour.
+
+### 12. OpenGL in a child window is shown one frame late (2026-12-27)
+
+- **What happens:** as in 1, but for OpenGL, and only on plain Wine. In Fusion the 3D view lags one step behind: click a face and the
+  highlight of the click before shows up.
+- **Test:** `tests/glpresent.c` (one SwapBuffers per change), checked with `tests/watch_repaint.py`:
+
+| Setup | Swap interval | Top-level window | Child window |
+|---|---|---|---|
+| Wine 12.0-rc2 Staging (Kron4ek wow64 build) | 1 | 0 of 17 wrong | 17 of 17 wrong |
+| same | 0 | not run | 0 of 17 |
+| same, `vblank_mode=0` | 1 | not run | 0 of 17 |
+| GE-Proton11-20 | 1 | not run | 0 of 16 |
+
+- **Likely cause:** the copy from the child's surface to the window runs before the X server has carried out the swap. Not proven.
+- **In winbox:** `vblank_mode=0` for plain Wine. Side effect: programs that wait for the screen draw as fast as they can.
+- **Still to check:** unpatched Wine 12, a WineHQ build, a second driver, what Proton does differently, existing reports.

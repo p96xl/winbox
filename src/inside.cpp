@@ -228,6 +228,9 @@ static int agent(bool only_setup) {
     if (plain) {
         setenv("WINEPREFIX", (PREFIX + "/pfx").c_str(), 1);
         setenv("WINEDEBUG", "fixme-all", 0);
+        // OpenGL inside a window: Wine copies the picture before it has arrived, so the last one stays up (UPSTREAM.md, 12).
+        // Costs the limit to the screen's refresh rate. Proton doesn't have the problem.
+        setenv("vblank_mode", "0", 0);
         if (fs::is_directory(proton_dir + "/dxvk")) setenv("WINEDLLOVERRIDES", "d3d9,d3d10core,d3d11,dxgi=n,b;winemenubuilder.exe=d", 0);
     }
     fs::create_directories(plain ? PREFIX + "/pfx" : PREFIX);
