@@ -2,7 +2,7 @@
 another program, with the clicks and requests before it, and what the box was busy with when a window of it opens.
 Records mouse buttons, no keys and no screen contents.   usage: person_watch.py MAIN_ID SUPERVISOR_PID SECONDS"""
 import ctypes as C, struct, sys, os, threading, time, subprocess, collections
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../winboxlib")); import windows as w
+import x as w
 T = C.CDLL("libXtst.so.6"); main, other, sup, secs = int(sys.argv[1], 16), 0, int(sys.argv[2]), int(sys.argv[3])
 class R8(C.Structure): _fields_ = [("first", C.c_ubyte), ("last", C.c_ubyte)]
 class R16(C.Structure): _fields_ = [("first", C.c_ushort), ("last", C.c_ushort)]

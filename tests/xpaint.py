@@ -1,7 +1,7 @@
 """Records what a program paints into its main window while that window is dragged (needs libXtst).
 usage: xpaint.py MAIN_ID [seconds]     prints each kind of copy/put with its target position"""
 import ctypes as C, struct, sys, os, threading, time, subprocess, collections
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../winboxlib")); import windows as w
+import x as w
 T = C.CDLL("libXtst.so.6"); main = int(sys.argv[1], 16); secs = float(sys.argv[2]) if len(sys.argv) > 2 else 2
 class R8(C.Structure): _fields_ = [("first", C.c_ubyte), ("last", C.c_ubyte)]
 class R16(C.Structure): _fields_ = [("first", C.c_ushort), ("last", C.c_ushort)]

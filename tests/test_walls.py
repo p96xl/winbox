@@ -1,11 +1,9 @@
 """Checks the sandbox walls for real. A local listener proves 'blocked' is not just 'nothing there'."""
-import json, os, socket, subprocess, sys, tempfile, threading, unittest, uuid
+import json, os, socket, subprocess, tempfile, threading, unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "tests"))
-from winboxlib import core
 import probe
+from box import HOST, Box, winbox
 
 def lan_ip():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -30,13 +28,13 @@ class Walls(unittest.TestCase):
         cls.gw = gateway()
 
     def probe(self, network):
-        box = core.Box("test-" + uuid.uuid4().hex[:6]).create(network=network)
-        self.addCleanup(box.delete)
+        box = Box(network=network)
+        self.addCleanup(box.clean)
         secret = Path.home() / ".ssh"
-        tcp = [(self.lan, self.port), ("127.0.0.1", self.port), (core.HOST, self.port), (self.gw, 80), ("1.1.1.1", 443)]
+        tcp = [(self.lan, self.port), ("127.0.0.1", self.port), (HOST, self.port), (self.gw, 80), ("1.1.1.1", 443)]
         spec = json.dumps({"home": str(Path.home()), "secret": str(secret), "tcp": tcp})
         with tempfile.TemporaryDirectory() as t:
-            cmd = core.command(box, Path(t))
+            cmd = winbox("_command", box.name, t).split("\0")[:-1]
             i = len(cmd) - 1 - cmd[::-1].index("/opt/winbox/inside")      # the agent: put the probe in its place
             cmd[i:] = ["/usr/bin/python3", "-I", "/opt/winbox/probe.py"]
             i = cmd.index("/opt/winbox/steady.so")
@@ -56,7 +54,7 @@ class Walls(unittest.TestCase):
         self.assertTrue(d["gpu"] or not os.path.exists("/dev/dri"))
         t = d["tcp"]
         self.assertFalse(t[f"127.0.0.1:{self.port}"])
-        self.assertFalse(t[f"{core.HOST}:{self.port}"], "reached this computer's localhost")
+        self.assertFalse(t[f"{HOST}:{self.port}"], "reached this computer's localhost")
         return d, t
 
     def test_listener_is_reachable_from_host(self):

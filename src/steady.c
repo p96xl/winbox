@@ -1,10 +1,10 @@
 /* Loaded into every program in a box, in front of the X11 library.
-   While someone drags a main window, windows.py (outside the box) keeps its floating panels in place.
+   While someone drags a main window, windows.cpp (outside the box) keeps its floating panels in place.
    A slow program meanwhile keeps asking for places that are already out of date, and each such move
    would be on screen for a moment. Here those moves are dropped, and the program is told where its
    window really is, as a window manager does when it refuses a move.
    The program is also spared the in-between positions of the main window: many redraw everything for each,
-   fall behind and paint with old and new positions mixed. windows.py reports the position once it rests.
+   fall behind and paint with old and new positions mixed. windows.cpp reports the position once it rests.
    Last, a program in the background may not pull itself to the front, the same rule Windows has. Everything else goes through untouched. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -25,7 +25,7 @@ typedef struct { int x, y, width, height, border; XID sibling; int stack; } Chan
 typedef struct { int type; unsigned long serial; int send; void *display; XID event, window; int x, y, width, height, border; XID above; int override; } Notify;
 typedef struct { int x, y, width, height, border, depth; long rest[32]; } Attr;    /* start of XWindowAttributes, with room to spare */
 
-struct slot { uint64_t win; double until; uint64_t asked; int32_t width, height; };   /* width 0: a panel, else a main window; same layout in windows.py */
+struct slot { uint64_t win; double until; uint64_t asked; int32_t width, height; };   /* width 0: a panel, else a main window; same layout in windows.cpp */
 #define SLOTS 64
 struct front { double alive, allow; int32_t active; };      /* after the slots: is one of the box's windows in use? */
 

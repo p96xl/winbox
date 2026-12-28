@@ -83,7 +83,7 @@ installs, signs in through the normal browser, opens a design with a working 3D 
 - **Cause:** on X11 the window manager moves the main window without waiting for the program. Fusion pauses 20-60 ms
   at a time while being dragged, so panels it positions itself arrive late. On Windows the program takes part in the drag.
 - **Measured** with `tests/follow_lag.py ... drag` at 1000 px/s: up to 150 px behind; 56-65 px in a later session.
-- **Workaround:** `winboxlib/windows.py` moves owned panels itself during a drag. Same Fusion session: 0-8 px. Works for any app.
+- **Workaround:** `src/windows.cpp` moves owned panels itself during a drag. Same Fusion session: 0-8 px. Works for any app.
 - **For Wine:** worth describing to the winex11 developers as a measured problem. Search existing reports first.
 
 ### 6. Fusion's timeline slides inside its own window during a drag (2026-12-27, fixed in winbox)
@@ -94,14 +94,14 @@ installs, signs in through the normal browser, opens a design with a working 3D 
 - **Trigger:** Fusion redraws its whole window for every step, about 70 ms each, while steps arrive every 8 ms. On Windows the
   program sets the pace of the drag; on X11 it does not. Mixing old and new positions inside Qt is the likely mechanism, not proven.
 - **Evidence** (`tests/strip_watch.py`): single jumps of 30-400 px, 0 bad paints over 30 ms; continuous drags, 6 (up to 250 ms).
-- **Fix:** `steady.c` + `windows.py` hold back in-between positions and report the real one after 0.1 s of rest. `tests/moves.c`: 3 moves
+- **Fix:** `steady.c` + `windows.cpp` hold back in-between positions and report the real one after 0.1 s of rest. `tests/moves.c`: 3 moves
   told instead of about 200, right end place, and a window that moves itself still gets all 60 steps (Staging and Proton).
 
 ### 7. Panels "flash black" during a drag (2026-12-27, fixed in winbox)
 
 - **Cause:** nothing is black. The program moves its panel to an outdated place, so the dark 3D view shows where the panel was.
   Measured on Fusion with `tests/drag_watch.py`: 5-10 times in 3 s, mostly 7-27 ms, panel up to 239 px away.
-- **Fix:** `winboxlib/steady.c`, preloaded in front of libX11 in every box, drops a panel's own moves while its main window is dragged and
+- **Fix:** `src/steady.c`, preloaded in front of libX11 in every box, drops a panel's own moves while its main window is dragged and
   reports the true position back, as a window manager does when it refuses a move.
 - **Tested:** `tests/panel.c` with 12 ms of work per move, Staging and Proton, 16 drags: 0 flashes after the first drag, right end place 16 of 16.
 - **Learning:** borderless panels run by the window manager are followed only after the program has moved them in a drag, so ordinary dialogs stay put.
@@ -114,7 +114,7 @@ installs, signs in through the normal browser, opens a design with a working 3D 
 - **Known:** Wine sends `_NET_ACTIVE_WINDOW` with source 2 (a pager, meaning the user chose it), which window managers obey.
   A plain program (`tests/front.c`, six ways of asking) is refused by Wine itself.
 - **Winbox:** `steady.c` turns such requests from the background into a taskbar highlight and drops "above everything" restacking.
-- **Separate and certain:** floating panels the window manager does not manage stay above all windows. `windows.py` cuts out the covered parts.
+- **Separate and certain:** floating panels the window manager does not manage stay above all windows. `windows.cpp` cuts out the covered parts.
 
 ### 9. The mouse's back and forward buttons do nothing in the open/save window (2026-12-27)
 

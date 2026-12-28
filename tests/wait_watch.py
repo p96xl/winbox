@@ -2,7 +2,7 @@
 answers, and after each click or pause over 0.3 s notes load, open connections and new processes.
 Records when a mouse button went down, no positions, keys or screen contents.   usage: wait_watch.py MAIN_ID SUPERVISOR_PID SECONDS"""
 import ctypes as C, os, socket, struct, sys, threading, time
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../winboxlib")); import windows as w
+import x as w
 main, sup, secs = int(sys.argv[1], 16), int(sys.argv[2]), int(sys.argv[3])
 T = C.CDLL("libXtst.so.6")
 class R8(C.Structure): _fields_ = [("first", C.c_ubyte), ("last", C.c_ubyte)]

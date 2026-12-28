@@ -1,11 +1,8 @@
 """A window that opens by itself while you use another program must not take over; one you just started must.
 Needs an invisible display with nothing on it, and muffin or metacity. usage: DISPLAY=:9 python3 tests/test_front.py"""
-import os, shutil, signal, subprocess, sys, time, unittest, uuid
-from pathlib import Path
-ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT), str(ROOT / "winboxlib")]
-from winboxlib import core
-import windows as w
+import os, shutil, signal, subprocess, sys, time, unittest
+import x as w
+from box import Box
 
 OTHER = """import gi; gi.require_version("Gtk", "3.0"); from gi.repository import Gtk
 x = Gtk.Window(title="other"); x.set_default_size(300, 200); x.add(Gtk.Entry()); x.show_all(); x.present(); Gtk.main()"""
@@ -16,19 +13,18 @@ class Front(unittest.TestCase):
         if not wm: self.skipTest("no window manager")
         self.wm = subprocess.Popen(["dbus-run-session", wm, *["--x11"] * wm.endswith("muffin")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.k = w.Desk(); time.sleep(3); self.assertIsNone(self.wm.poll(), "window manager ended")
-        self.b = core.Box("test-" + uuid.uuid4().hex[:6]).create(network="off", **({"proton": os.environ["WINE"]} if "WINE" in os.environ else {}))
+        self.b = Box(network="off", **({"proton": os.environ["WINE"]} if "WINE" in os.environ else {}))
         self.addCleanup(self.clean)
 
     def clean(self):
-        self.b.stop(); self.b.delete()
-        if self.b.shared.exists(): self.b.shared.rmdir()
+        self.b.clean()
         subprocess.run(["pkill", "-P", str(self.wm.pid)]); self.wm.wait(5)
 
     def owner(self):
         a = (self.k.prop(self.k.root.value, "_NET_ACTIVE_WINDOW", 1) + [0])[0]
         return a and ("box" if self.mine().owns(a) else "other")
 
-    def mine(self): return w.Box(self.k, int((self.b.dir / "pid").read_text()))
+    def mine(self): return w.Box(self.k, self.b.pid)
 
     def until(self, what, secs=25):
         end = time.time() + secs
@@ -76,7 +72,7 @@ class Front(unittest.TestCase):
 
     def b_owns(self, p):
         """Is p a child of this box's supervisor, however deep?"""
-        top = int((self.b.dir / "pid").read_text())
+        top = self.b.pid
         while p > 1:
             if p == top: return True
             try: p = int(open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[1])

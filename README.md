@@ -73,7 +73,7 @@ The answer comes back as a special link. Say which kind a sandbox should receive
     winbox config fusion links=adskidmgr
 
 `browser=off` blocks this. `browser_sites=a.com,b.com` lists sites that open without asking.
-It goes through `inside` as `xdg-open` (inside) -> `browser.py` (outside) -> `winbox link`.
+It goes through `inside` as `xdg-open` (inside) -> `browser.cpp` (outside) -> `winbox link`.
 
 `recipes/fusion.sh` installs Autodesk Fusion this way (needs a Wine 12 runner, see above).
 
@@ -92,25 +92,32 @@ A running sandbox uses about 660 MB of memory for Proton's runtime, on top of th
 
 ## How it works
 
-`manager.py` is the main window. `gui.py` asks which sandbox to use, `core.py` copies the program into the box and starts one supervisor per running box.
-The supervisor starts `pasta` (private network) -> `inside walls` (firewall, shared memory off) -> `bwrap` -> Proton's
-container -> `inside agent`, which launches programs. `inside` is `src/inside.cpp`, compiled on first use: winbox is moving from
-Python to C++, piece by piece. Later programs join the same agent, because two
-wineservers on one registry would corrupt it. `windows.py` keeps floating panels with
-their main window and notices when a box has no windows left. `steady.c` (compiled on
-first use, needs `cc`) stops slow programs from throwing those panels to outdated places
-meanwhile, and tells them where their window is once it rests instead of at every step. Both also keep
-programs in the background from pulling themselves, or their floating panels, over the window you are using. It also keeps uploads from crawling and makes the mouse's back and forward buttons work in open/save windows. `menu.py` turns Windows shortcuts into menu entries.
+Everything is C++ in `src/`, built by `make`:
+
+- `winbox` is the command. `core.cpp` looks after sandboxes and is the parent of each running one, `menu.cpp` turns Windows
+  shortcuts into menu entries, `browser.cpp` passes web pages and sign-in links on, `setup.cpp` downloads Proton.
+- `build/winbox-gui` (`gui.cpp`) has the windows. It is separate so that running sandboxes don't carry GTK along.
+- `build/icon` reads icons out of programs, in a sandbox of its own.
+- `build/inside` works inside the sandbox: firewall, starting programs, and standing in for `xdg-open`.
+- `build/steady.so` (`steady.c`) is loaded into every Windows program.
+
+Starting a sandbox goes `pasta` (private network) -> `inside walls` (firewall, shared memory off) -> `bwrap` -> Proton's container ->
+`inside agent`, which launches programs. Later programs join the same agent, because two wineservers on one registry would corrupt it.
+
+`windows.cpp` and `steady.c` work together: floating panels stay with their main window, slow programs are told where their window is
+once it rests instead of at every step, and programs in the background can't pull themselves or their panels over the window you
+are using. `steady.c` also keeps uploads from crawling and makes the mouse's back and forward buttons work in open/save windows.
 
 ## Tests
 
 Use an invisible display (`Xvfb :8 -ac -screen 0 1000x700x24`, then `DISPLAY=:8`), or windows pop up.
+The tests are Python scripts that drive the real `winbox` command; Winbox itself doesn't need Python.
 
     python3 tests/test_walls.py     # needs internet and a router page on port 80
     python3 tests/test_boxes.py     # opens Notepad briefly
     python3 tests/test_steady.py
     python3 tests/test_browser.py   # uses a stand-in browser
-    python3 tests/test_manager.py   # drives the Winbox window
+    make build/test-gui && build/test-gui      # drives the Winbox window
     python3 tests/test_front.py     # on an empty display of its own; needs muffin or metacity
 
 `tests/d3d.c` is a small Direct3D 11 check and `tests/filedialog.c` opens an open/save window; build them with any Windows cross-compiler.

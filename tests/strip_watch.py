@@ -1,7 +1,7 @@
 """Is part of a window painted in its right place after moves? Watches a strip of it on screen.
 usage: strip_watch.py MAIN_ID X Y W H jumps|drag     X Y W H: the strip, inside the main window (needs detail in it)"""
 import ctypes as C, os, sys, threading, time
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../winboxlib")); import windows as w
+import x as w
 main = int(sys.argv[1], 16); X, Y, W, H = map(int, sys.argv[2:6]); mode = sys.argv[6]
 k, d2 = w.Desk(), w.Desk(); x = k.x; x.XGetImage.restype = C.c_void_p; d2.x.XInternAtom.restype = C.c_ulong
 fr = k.frame(main); f0, m0 = k.attr(fr), k.attr(main); bx, by = f0.x + m0.x, f0.y + m0.y

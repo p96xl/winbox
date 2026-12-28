@@ -1,8 +1,7 @@
 """An empty send must report a full connection, as on Windows, or uploads crawl (see UPSTREAM.md, 11)."""
 import subprocess, sys, unittest
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from winboxlib import core
+STEADY = Path(__file__).resolve().parent.parent / "build/steady.so"
 
 TRY = """import socket
 def empty(s):
@@ -22,6 +21,6 @@ class Steady(unittest.TestCase):
     def run_it(self, **env): return subprocess.run([sys.executable, "-c", TRY], env=env, capture_output=True, text=True).stdout.strip()
     def test_empty_send(self):
         self.assertEqual(self.run_it(), "[0, 0, 0] 2")          # plain Linux: "sent" even when full
-        self.assertEqual(self.run_it(LD_PRELOAD=str(core.steady())), "[0, 'full', 0] 2")
+        self.assertEqual(self.run_it(LD_PRELOAD=str(STEADY)), "[0, 'full', 0] 2")
 
 if __name__ == "__main__": unittest.main()

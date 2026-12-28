@@ -5,7 +5,7 @@ MODE=edge drags the panel half off the left edge and back, MODE=raise also switc
 MODE=passive moves nothing: it waits for a person to drag, for the given number of seconds."""
 import ctypes as C, math, os, subprocess, sys, threading, time
 from PIL import Image
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../winboxlib")); import windows as w
+import x as w
 main, panel, secs = int(sys.argv[1], 16), int(sys.argv[2], 16), float(sys.argv[3]) if len(sys.argv) > 3 else 3
 out = sys.argv[4] if len(sys.argv) > 4 else None
 k = w.Desk(); x = k.x; x.XGetImage.restype = C.c_void_p; x.XInternAtom.restype = C.c_ulong

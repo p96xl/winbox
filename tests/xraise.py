@@ -1,7 +1,7 @@
 """Who changes the window order? Switches between two windows and records every raise, focus and activate request.
 usage: xraise.py MAIN_ID OTHER_ID"""
 import ctypes as C, struct, sys, os, threading, time, subprocess, collections
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../winboxlib")); import windows as w
+import x as w
 T = C.CDLL("libXtst.so.6"); main, other = int(sys.argv[1], 16), int(sys.argv[2], 16)
 class R8(C.Structure): _fields_ = [("first", C.c_ubyte), ("last", C.c_ubyte)]
 class R16(C.Structure): _fields_ = [("first", C.c_ushort), ("last", C.c_ushort)]

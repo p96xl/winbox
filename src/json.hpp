@@ -23,6 +23,7 @@ struct Json {
     Json(double n) : type(Number), number(n) {}
     Json(const char *s) : type(String), text(s) {}
     Json(std::string s) : type(String), text(std::move(s)) {}
+    Json(const std::vector<std::string> &l) : type(List) { for (auto &s : l) list.push_back(s); }
     Json(std::vector<std::pair<std::string, Json>> m) : type(Map), map(std::move(m)) {}
 
     const Json &operator[](const std::string &key) const {
@@ -30,17 +31,26 @@ struct Json {
         for (auto &[k, v] : map) if (k == key) return v;
         return none;
     }
+    void set(const std::string &key, Json v) {
+        type = Map;
+        for (auto &[k, old] : map) if (k == key) { old = std::move(v); return; }
+        map.emplace_back(key, std::move(v));
+    }
+    void drop(const std::string &key) { std::erase_if(map, [&](auto &p) { return p.first == key; }); }
     explicit operator bool() const { return type == Bool ? flag : type == Number ? number != 0 : type == String ? !text.empty() : type != Null; }
 
-    std::string dump() const {
-        std::string out;
+    // in: spaces to indent by, for files people read; -1 puts all on one line
+    std::string dump(int in = -1) const {
+        std::string out, gap = in < 0 ? "" : "\n" + std::string(in + 2, ' '), end = in < 0 || (list.empty() && map.empty()) ? "" : "\n" + std::string(in, ' ');
+        const char *comma = in < 0 ? ", " : ",";
+        int next = in < 0 ? -1 : in + 2;
         switch (type) {
         case Null: return "null";
         case Bool: return flag ? "true" : "false";
         case Number: { char b[32]; snprintf(b, sizeof b, "%.15g", number); return b; }
         case String: return quote(text);
-        case List: for (auto &v : list) out += (out.empty() ? "" : ", ") + v.dump(); return "[" + out + "]";
-        case Map: for (auto &[k, v] : map) out += (out.empty() ? "" : ", ") + quote(k) + ": " + v.dump(); return "{" + out + "}";
+        case List: for (auto &v : list) out += (out.empty() ? "" : comma) + gap + v.dump(next); return "[" + out + end + "]";
+        case Map: for (auto &[k, v] : map) out += (out.empty() ? "" : comma) + gap + quote(k) + ": " + v.dump(next); return "{" + out + end + "}";
         }
         return out;
     }

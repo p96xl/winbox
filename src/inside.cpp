@@ -232,7 +232,7 @@ static int agent(bool only_setup) {
     }
     fs::create_directories(plain ? PREFIX + "/pfx" : PREFIX);
     fs::create_directories(HOME + "/.steam");
-    if (only_setup) {       // only get Windows ready, see core.py
+    if (only_setup) {       // only get Windows ready, see core.cpp
         prepare();
         end_windows();
         for (double end = now() + 15; wineserver_alive() && now() < end; ) pause_ms(100);

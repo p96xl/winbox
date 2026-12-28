@@ -1,19 +1,12 @@
 """End-to-end checks using real Proton. Each test makes and deletes its own box."""
-import os, shutil, signal, sys, tempfile, time, unittest, uuid
+import os, shutil, signal, tempfile, time, unittest
 from pathlib import Path
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-from winboxlib import core
+from box import RUNNERS, Box, Refused, winbox
 
 class Boxes(unittest.TestCase):
     def box(self, **kw):
-        b = core.Box("test-" + uuid.uuid4().hex[:6]).create(**{"network": "off", **kw})
-        def clean():
-            if b.exists:
-                b.stop(); b.delete()
-            for f in b.shared.glob("*"): f.unlink()
-            if b.shared.exists(): b.shared.rmdir()
-        self.addCleanup(clean)
+        b = Box(**{"network": "off", **kw})
+        self.addCleanup(b.clean)
         return b
 
     def cmd(self, b, line):
@@ -26,11 +19,11 @@ class Boxes(unittest.TestCase):
     def test_registry_is_per_box_and_undo(self):
         b = self.box()
         self.cmd(b, r"reg add HKCU\Software\WinboxTest /v v /d first /f")
-        b.stopped(30).__enter__().close()
+        b.wait_closed()
         b.snapshot()
         self.cmd(b, r"reg add HKCU\Software\WinboxTest /v v /d second /f")
         self.assertIn("second", self.query(b))
-        b.stopped(30).__enter__().close()
+        b.wait_closed()
         b.undo()
         self.assertIn("first", self.query(b))
 
@@ -40,7 +33,7 @@ class Boxes(unittest.TestCase):
         self.cmd(b, r"tasklist > W:\t.txt")
         self.assertIn("notepad.exe", (b.shared / "t.txt").read_text().lower())
         self.assertTrue(b.running)
-        with self.assertRaises(core.WinboxError):
+        with self.assertRaises(Refused):
             b.snapshot()
         b.stop()
         self.assertFalse(b.running)
@@ -58,7 +51,7 @@ class Boxes(unittest.TestCase):
     def test_stop_keeps_registry_proton(self):
         self.stop_saves()
 
-    @unittest.skipUnless((core.RUNNERS / "wine-12.0-rc2").exists(), "needs the plain Wine build")
+    @unittest.skipUnless((RUNNERS / "wine-12.0-rc2").exists(), "needs the plain Wine build")
     def test_stop_keeps_registry_plain_wine(self):
         self.stop_saves(proton="wine-12.0-rc2")
 
@@ -79,7 +72,7 @@ class Boxes(unittest.TestCase):
                 except OSError: pass
             return n
         self.assertGreater(left(), 0)
-        os.kill(int((b.dir / "pid").read_text()), signal.SIGKILL)
+        os.kill(b.pid, signal.SIGKILL)
         end = time.time() + 5
         while left() and time.time() < end: time.sleep(0.1)
         self.assertEqual(left(), 0)
@@ -105,7 +98,7 @@ class Boxes(unittest.TestCase):
             if name not in (maps.parent / "comm").read_text():
                 return False
             while pid > 1:
-                if pid == int((b.dir / "pid").read_text()):
+                if pid == b.pid:
                     return True
                 pid = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
         except (OSError, ValueError):
@@ -136,9 +129,6 @@ class Boxes(unittest.TestCase):
         for d in (".config", ".ssh", "Dokumente", "Downloads", "Projects", "bin"): (t / d).mkdir()
         (t / ".config/user-dirs.dirs").write_text('XDG_DOCUMENTS_DIR="$HOME/Dokumente"\nXDG_DOWNLOAD_DIR="$HOME/Downloads"\nXDG_MUSIC_DIR="$HOME/"\n')
         for f in ("Dokumente/mine.txt", ".ssh/key", "Projects/p.txt", "bin/tool"): (t / f).write_text("x")
-        old = core.USER_HOME, core.user_folders
-        self.addCleanup(lambda: (setattr(core, "USER_HOME", old[0]), setattr(core, "user_folders", old[1])))
-        env = {"WINBOX_HOME": str(t), "XDG_CONFIG_HOME": str(t / ".config")}
         b = self.box()
         look = r"(dir /b C:\users\%USERNAME%\Documents & dir /b H:\ & dir /b H:\Projects & dir /b /a H:\.ssh & echo end) > W:\see.txt 2>nul"
         fake = tempfile.TemporaryDirectory(); self.addCleanup(fake.cleanup)
@@ -185,7 +175,7 @@ class Boxes(unittest.TestCase):
             f.write_text("@dir /b %~dp0 > W:\\d.txt\r\n@echo changed > %0\r\n"); other.write_text("x")
             before = f.read_text()
             b = self.box()
-            b.launch(b.add_program(f), wait=True)
+            winbox("run", b.name, f)
             self.assertNotIn("private", (b.shared / "d.txt").read_text())
             self.assertEqual(f.read_text(), before)
 
