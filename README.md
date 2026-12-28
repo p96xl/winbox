@@ -121,6 +121,7 @@ The tests are Python scripts that drive the real `winbox` command; Winbox itself
     python3 tests/test_browser.py   # uses a stand-in browser
     make build/test-gui && build/test-gui      # drives the Winbox window
     python3 tests/test_front.py     # on an empty display of its own; needs muffin or metacity
+    python3 tests/test_panels.py    # likewise
 
 `tests/d3d.c` is a small Direct3D 11 check and `tests/filedialog.c` opens an open/save window; build them with any Windows cross-compiler.
 

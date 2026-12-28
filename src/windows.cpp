@@ -150,7 +150,7 @@ struct Follower {
     struct Frame { int x, y, w, h; double moved; };
     struct Panel { Window frame; int dx, dy; bool refused; int rx, ry, times; };
     struct Held { int slot; uint64_t asked; double last; };
-    struct Cut { bool plain; Shape own, left; };
+    struct Cut { Shape own, left, now; };       // the program's own shape, what we left of it, and that as the X server lists it
     Owner &b;
     Desk &k;
     Page *page;
@@ -163,7 +163,7 @@ struct Follower {
     std::map<Window, Window> clients;           // frame -> the program's own window in it
     std::map<Window, int> mains;                // main window held -> slot
     std::map<Window, Held> held;                // panel -> its slot
-    std::map<Window, Cut> cut;                  // panel -> its own shape, and what we left of it
+    std::map<Window, Cut> cut;                  // panels we have cut something out of
 
     void rescan() {
         decltype(frames) nf;
@@ -187,6 +187,7 @@ struct Follower {
             to[s.win] = old && old->frame == top ? *old : Panel{top, s.a.x - nf[top].x, s.a.y - nf[top].y, false, 0, 0, 0};
         }
         frames = nf; panels = np; maybe = nm;
+        for (auto &[w, p] : panels) XShapeSelectInput(k.d, w, ShapeNotifyMask);
     }
 
     int free_slot() {
@@ -277,7 +278,11 @@ struct Follower {
         std::map<Window, Shape> covers;
         vector<unsigned long> order;
         for (auto &[w, p] : panels) {
-            if (managed.count(w)) continue;
+            auto was = cut.find(w);
+            if (managed.count(w)) {     // now the window manager's business: hand it back whole
+                if (was != cut.end()) { reshape(w, was->second.own); cut.erase(was); }
+                continue;
+            }
             if (order.empty()) order = k.prop(k.root, "_NET_CLIENT_LIST_STACKING");
             if (!covers.count(p.frame)) {
                 auto &c = covers[p.frame];
@@ -289,32 +294,35 @@ struct Follower {
             const Shape whole{{a.x, a.y, a.x + a.width, a.y + a.height}};
             Shape left = whole, over;
             for (auto &c : covers[p.frame]) if (minus(whole, c) != whole) over.push_back(c);
-            auto was = cut.find(w);
             if (over.empty() && was == cut.end()) continue;
-            Cut now{true, {}, {}};
-            if (was != cut.end()) now = was->second; else now.plain = !shape(w, a, now.own);
-            if (over.empty()) { reshape(w, now.plain, now.own); cut.erase(was); continue; }
-            if (!now.plain) { left.clear(); for (auto &r : now.own) left.push_back({a.x + r.x1, a.y + r.y1, a.x + r.x2, a.y + r.y2}); }
+            Cut now{shape(w), {}, {}};
+            // A panel gets its shape from its picture, so the program sets a new one when it draws. That is then its own.
+            bool redrawn = was == cut.end() || now.own != was->second.now;
+            if (!redrawn) now.own = was->second.own;
+            if (over.empty()) { if (!redrawn) reshape(w, now.own); cut.erase(was); continue; }
+            left.clear();
+            for (auto &r : now.own) left.push_back({a.x + r.x1, a.y + r.y1, a.x + r.x2, a.y + r.y2});
             for (auto &c : over) left = minus(left, c);
             for (auto &r : left) r = {r.x1 - a.x, r.y1 - a.y, r.x2 - a.x, r.y2 - a.y};
-            if (was != cut.end() && was->second.left == left) continue;
-            reshape(w, false, left);
+            if (!redrawn && was->second.left == left) continue;
+            reshape(w, left);
             now.left = left;
+            now.now = shape(w);
             cut[w] = now;
         }
         std::erase_if(cut, [&](auto &c) { return !panels.count(c.first); });
         XFlush(k.d);
     }
 
-    bool shape(Window w, const XWindowAttributes &a, Shape &out) {      // a window's own shape; false if it is a plain rectangle
+    Shape shape(Window w) {
+        Shape out;
         int n = 0, order;
         XRectangle *r = XShapeGetRectangles(k.d, w, ShapeBounding, &n, &order);
         for (int i = 0; i < n; i++) out.push_back({r[i].x, r[i].y, r[i].x + r[i].width, r[i].y + r[i].height});
         if (r) XFree(r);
-        return !out.empty() && out != Shape{{0, 0, a.width, a.height}};
+        return out;
     }
-    void reshape(Window w, bool plain, const Shape &to) {
-        if (plain) { XShapeCombineMask(k.d, w, ShapeBounding, 0, 0, None, ShapeSet); return; }
+    void reshape(Window w, const Shape &to) {
         vector<XRectangle> r;
         for (auto &a : to) r.push_back({short(a.x1), short(a.y1), (unsigned short)(a.x2 - a.x1), (unsigned short)(a.y2 - a.y1)});
         XRectangle none{};
@@ -376,6 +384,8 @@ int watch(int supervisor, const string &report, const string &shared) {
     XSelectInput(k.d, k.root, SubstructureNotifyMask | PropertyChangeMask);
     f.rescan();
     for (auto &[fr, w] : f.clients) f.tell(w);      // in case an earlier watcher ended in the middle of a drag
+    int shaped = 0, unused;
+    XShapeQueryExtension(k.d, &shaped, &unused);
     double dirty = 0, next = 0;
     bool look = true;
     while (getppid() == supervisor) {
@@ -385,7 +395,7 @@ int watch(int supervisor, const string &report, const string &shared) {
             if (e.type == ConfigureNotify) {
                 f.configure(e.xconfigure);
                 look = look || !f.cut.empty() || !f.panels.count(e.xconfigure.window);
-            } else if (e.type == PropertyNotify) look = true;
+            } else if (e.type == PropertyNotify || e.type == shaped + ShapeNotify) look = true;
             else if (e.type == UnmapNotify || e.type == DestroyNotify || e.type == MapNotify || e.type == ReparentNotify) {
                 if (!dirty) dirty = steady_now() + 0.1;
                 Window w = e.type == UnmapNotify ? e.xunmap.window : e.type == DestroyNotify ? e.xdestroywindow.window : 0;
