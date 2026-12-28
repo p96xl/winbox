@@ -33,18 +33,16 @@ Winbox and keeps your sandboxes.
 
 ## Autodesk Fusion
 
-Fusion is the program people most often say keeps them on Windows, so it is the one Winbox is tested on hardest. Installing,
-signing in through your own browser, modelling, meshes and saving to the cloud work, with 3D drawn by your graphics card.
+Fusion is the program people most often say keeps them on Windows, so it is the one Winbox is tested on hardest. It needs
+nothing special, no script and no patches:
 
-It is not a double-click yet. Fusion needs Wine 12 instead of Proton, and `recipes/fusion.sh` does the rest:
+1. Download Fusion from Autodesk, as you would on Windows.
+2. Double-click the installer and choose a new sandbox.
+3. Sign in through your own browser when Fusion asks.
 
-1. Unpack a Wine Staging 12 build to `~/.local/share/winbox/runners/wine-12.0-rc2-staging`, with DXVK in its `dxvk` folder.
-2. Run `recipes/fusion.sh`. It downloads Fusion from Autodesk and installs it.
-3. Start Fusion from your app menu and sign in.
-
-Known fault: selected faces don't light up with the "Normal" selection display style. Choose "Simple" in Fusion's preferences.
-
-The goal is to need none of this: download the installer from Autodesk, double-click it, done.
+3D is drawn by your graphics card. The installer's progress bar can stay on "Setting Up" for a long time after Fusion itself
+is installed. Checked with Fusion 2707.1.38 on GE-Proton11-20, an AMD graphics card and Linux Mint 22.3; Autodesk does not
+support Linux, so an update of theirs can still break something.
 
 ## Your files
 
@@ -92,7 +90,7 @@ The answer comes back as a special link. When a program registers its kind of li
 half a minute and sends those links to its sandbox, unless a program of your desktop already handles them. For a program
 that doesn't register its links, name them yourself:
 
-    winbox config fusion links=adskidmgr
+    winbox config BOX links=nameoflink
 
 `browser=off` blocks this. `browser_sites=a.com,b.com` lists sites that open without asking.
 It goes through `inside` as `xdg-open` (inside) -> `browser.cpp` (outside) -> `winbox link`.

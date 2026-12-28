@@ -162,3 +162,9 @@ installs, signs in through the normal browser, opens a design with a working 3D 
 - **Wine 12.0-rc2 Staging:** red square on blue, 6 of 6, in a top-level and in a child window.
 - **GE-Proton11-20:** the red square shows but the blue is gone, 6 of 6.
 - **Only on an invisible display with software OpenGL so far.** Not the cause of Fusion's missing hover and selection highlights on Wine 12.
+
+### 14. Fusion works on stock Proton without any settings (2026-12-27, good for a ProtonDB-style report)
+
+GE-Proton11-20, Autodesk's "Fusion Client Downloader.exe", Fusion 2707.1.38, RX 6900 XT, Mint 22.3, Cinnamon X11. Installs WebView2 itself,
+signs in through the normal browser, draws with Direct3D 11 (DXVK). On Wine 12.0-rc2 Staging with Fusion's OpenGL driver, hover and "Normal"
+selection highlights are missing; here they show. Started twice on a display without a graphics card it ended while starting. Untested: a big save.
