@@ -48,6 +48,20 @@ class Boxes(unittest.TestCase):
         self.cmd(b, r"reg query HKLM\Software\WinboxStop > W:\s.txt")
         self.assertIn("kept", (b.shared / "s.txt").read_text())
 
+    def test_same_program_in_two_boxes_can_be_told_apart(self):
+        def add(box):
+            menu = box.home / "prefix/pfx/drive_c/ProgramData/Microsoft/Windows/Start Menu"
+            menu.mkdir(parents=True); (menu / f"Twin {tag}.lnk").write_bytes(b"")
+            winbox("snapshot", box.name); winbox("undo", box.name)      # reads the start menu again, without starting Proton
+        def names():
+            apps = Path.home() / ".local/share/applications"
+            return sorted(l for f in apps.glob("winbox-test-*.desktop") for l in f.read_text().split("\n") if l.startswith(f"Name=Twin {tag}"))
+        a, b = self.box(), self.box()
+        tag = a.name[5:]
+        add(a); self.assertEqual(names(), [f"Name=Twin {tag}"])
+        add(b); self.assertEqual(names(), sorted(f"Name=Twin {tag} ({x.name})" for x in (a, b)))
+        winbox("delete", b.name); self.assertEqual(names(), [f"Name=Twin {tag}"])
+
     def test_stop_keeps_registry_proton(self):
         self.stop_saves()
 

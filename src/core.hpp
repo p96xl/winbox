@@ -80,6 +80,7 @@ std::optional<fs::path> host_path(const Box &box, const string &win);
 void add_portable(const Box &box, const string &name, const string &path);
 void sync(const Box &box, bool final = false);
 void remove(const Box &box);
+void write_entries();
 }
 
 // browser.cpp

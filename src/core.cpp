@@ -185,6 +185,7 @@ void Box::remove() const {
         fs::remove_all(dir);
     }
     browser::forget_links(links);
+    menu::write_entries();
     std::error_code e;
     fs::remove(shared, e);      // only if empty: files the user put there are kept
 }
