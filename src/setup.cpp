@@ -33,7 +33,13 @@ int setup() {
             "--ro-bind", "/sys", "/sys", "--dir", "/run/user/1000", "--bind", home, H, "--ro-bind", umu / "umu", "/opt/umu", "--setenv", "HOME", H, "--setenv", "XDG_RUNTIME_DIR", "/run/user/1000",
             "--setenv", "PROTONPATH", "GE-Proton", "--setenv", "GAMEID", "umu-default", "--setenv", "WINEPREFIX", "/tmp/prefix", "--ro-bind", part / "passwd", "/etc/passwd",
             "--chdir", H, "/opt/umu/umu-run", "cmd", "/c", "ver"};
-    must(cmd, "Getting Proton");
+    // umu-launcher ends well even when a download came out damaged, so look at what is there. What did arrive is kept for the next try.
+    for (int tries = 1; ; tries++) {
+        int code = finish(start(cmd));
+        if (!code && ready()) break;
+        if (tries == 3) { fs::remove_all(part); throw Error("Part of the download is missing or damaged. Please try again."); }
+        std::cout << "Something is missing. Trying again..." << std::endl;
+    }
     fs::remove_all(part);
     std::cout << "Ready, using " << newest_proton() << std::endl;
     return 0;

@@ -27,6 +27,8 @@ static W find(W in, GType type) {
 }
 
 static void test(Manager &m) {
+    CHECK(progress("INFO: Downloading GE-Proton11-20-x86_64.tar.gz...") == "Downloading, part 1 of 2...");
+    CHECK(progress("CRITICAL: steamrt4 validation failed").empty() && progress("INFO: Downloading GE-Proton11-20-x86_64.sha512sum...").empty());
     auto idle = [&](const char *box) { return [&m, box] { return !m.busy.count(box); }; };
     wait(1);
     CHECK(m.page() == string("empty"));

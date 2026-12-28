@@ -17,6 +17,7 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/vfs.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -222,4 +223,19 @@ ssize_t sendmsg(int fd, const struct msghdr *m, int flags)
         if (poll(&p, 1, 0) == 0) { errno = EAGAIN; return -1; }
     }
     return next(fd, m, flags);
+}
+
+/* Drive Z: is the sandbox's own root, which is in memory, so it seems to have half the computer's memory free. Installers that
+   look at it (Autodesk's does) then refuse to go on. Answer with the disk that the sandbox is really on. */
+int fstatfs(int fd, struct statfs *out)
+{
+    static __typeof__(&fstatfs) next; struct stat root, here; struct statfs disk; int r;
+    if (!next) next = dlsym(RTLD_NEXT, "fstatfs");
+    r = next(fd, out);
+    if (!r && out->f_type == 0x01021994 /* tmpfs */ && !stat("/", &root) && !fstat(fd, &here) && root.st_dev == here.st_dev
+        && !statfs("/home/winbox/.winbox", &disk)) {
+        out->f_bsize = disk.f_bsize; out->f_frsize = disk.f_frsize;
+        out->f_blocks = disk.f_blocks; out->f_bfree = disk.f_bfree; out->f_bavail = disk.f_bavail;
+    }
+    return r;
 }

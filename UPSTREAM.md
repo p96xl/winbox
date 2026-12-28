@@ -65,7 +65,7 @@ Log each one here: date, versions, steps, evidence, where it was reported.
 
 ### 3. Fusion works on unpatched Wine (2026-12-27, good for a WineHQ AppDB / F360-linux test report)
 
-Wine 12.0-rc2 (Kron4ek wow64 build) + DXVK v3.2.1-11, `recipes/fusion.sh`, Mint 22.3, Cinnamon X11, RX 6900 XT:
+Wine 12.0-rc2 (Kron4ek wow64 build) + DXVK v3.2.1-11, a small setup script (since removed), Mint 22.3, Cinnamon X11, RX 6900 XT:
 installs, signs in through the normal browser, opens a design with a working 3D view. Not needed: winetricks,
 .NET, either F360-linux patch (BootId is raised by winbox instead). Untested: saving, dialogs, long sessions.
 
@@ -124,7 +124,7 @@ installs, signs in through the normal browser, opens a design with a working 3D 
 
 ### 10. Fusion's Preferences take 42 s to open (2026-12-27): not a Wine bug
 
-- `recipes/fusion.sh` stops `ADPClientService.exe`, Autodesk's usage-tracking service, from starting. Preferences asks it whether
+- The setup script Winbox had then (since removed) stopped `ADPClientService.exe`, Autodesk's usage-tracking service, from starting. Preferences asks it whether
   the user agreed to tracking and waits about 11 s, then 30 s (`CommunicationTimeOut` in `AdpSDKGlobal.config`).
 - With the same registry the service ends at once with code 53; in a sandbox without that setting it runs.
 - Found with `tests/stuck_where.py` and Fusion's log ("[ADP] Blocked while refreshing preferences").
@@ -168,3 +168,14 @@ installs, signs in through the normal browser, opens a design with a working 3D 
 GE-Proton11-20, Autodesk's "Fusion Client Downloader.exe", Fusion 2707.1.38, RX 6900 XT, Mint 22.3, Cinnamon X11. Installs WebView2 itself,
 signs in through the normal browser, draws with Direct3D 11 (DXVK). On Wine 12.0-rc2 Staging with Fusion's OpenGL driver, hover and "Normal"
 selection highlights are missing; here they show. Started twice on a display without a graphics card it ended while starting. Untested: a big save.
+
+### 15. Autodesk's installer sometimes stops with "Paths don't have the same drive" (2026-12-28)
+
+- **Seen:** Ubuntu 26.04 in a virtual machine, 2 of 5 tries; never in 4 on Mint 22.3. The bar stays at 7%.
+- **Likely, not proven:** a race in Python's `ntpath.realpath`, which the installer uses from five threads. If another thread makes the
+  parent folder between its two checks, the error changes from 3 to 2 and the path keeps its `\\?\` prefix. Real Windows could hit it too.
+
+### 16. Proton draws its own title bars on GNOME (2026-12-28)
+
+- **Seen:** GE-Proton11-20 on Ubuntu 26.04 (GNOME Shell, Xwayland): an old Windows title bar in place of the desktop's. Not on Cinnamon.
+- `Decorated=Y` under `HKCU\Software\Wine\X11 Driver` changes nothing. **Still to check:** plain Wine on GNOME, and why.

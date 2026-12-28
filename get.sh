@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs or updates Winbox on Ubuntu and systems based on it:
-#   curl -fsSL https://raw.githubusercontent.com/p96xl/winbox/main/get.sh | sh
+#   wget -qO- https://raw.githubusercontent.com/p96xl/winbox/main/get.sh | sh
 # Everything is in a function, so a download that breaks off halfway does nothing.
 set -eu
 main() {

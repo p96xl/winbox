@@ -215,9 +215,20 @@ struct Dialog : std::enable_shared_from_this<Dialog> {
 
 // ---- the manager
 
+// What to show for a line that "winbox setup" writes. Nobody should need to know what the parts are called. Empty: nothing new.
+static string progress(const string &line) {
+    static const std::pair<const char *, const char *> steps[] = {
+        {"Getting umu", "Getting ready..."}, {"Getting pasta", "Getting ready..."},
+        {".sha512sum", ""}, {"Downloading GE-Proton", "Downloading, part 1 of 2..."}, {"Extracting", "Unpacking..."},
+        {"Downloading steamrt", "Downloading, part 2 of 2..."}, {"SHA256 is OK", "Unpacking..."}, {"Trying again", "Part of the download was damaged. Trying again..."}, {"Ready", "Almost done..."}};
+    for (auto &[part, text] : steps) if (line.find(part) != string::npos) return text;
+    return "";
+}
+
 struct Manager {
     W win, pages, add_btn, new_btn, setup_text, setup_btn, setup_bar, list, heading, sub, stop_btn, undo_item, note, note_text, apps, net, files, wine, sound, web, linger;
     std::optional<Box> box;                 // the one shown
+    string waiting;                         // program to open once Winbox is set up
     string state;                           // what the window shows now, to change it only when needed
     bool filling = false, assume_yes = false;       // assume_yes: for the test
     std::set<string> busy;
@@ -629,7 +640,7 @@ struct Manager {
                 close(out[1]);
                 FILE *f = fdopen(out[0], "r");
                 for (char b[4096]; fgets(b, sizeof b, f); )
-                    if (string s = utf8(strip(b)); !s.empty()) { lines.push_back(s); later([this, s] { set_text(setup_text, s.substr(0, 120)); }); }
+                    if (string s = utf8(strip(b)); !s.empty()) { lines.push_back(s); if (string t = progress(s); !t.empty()) later([this, t] { set_text(setup_text, t); }); }
                 fclose(f);
                 code = finish(pid);
             } catch (const std::exception &e) { lines.push_back(e.what()); }
@@ -642,6 +653,7 @@ struct Manager {
                 if (code) { gtk_button_set_label(GTK_BUTTON(setup_btn), "Try again"); set_text(setup_text, "Setting up didn't work:" + last); }
                 state.clear();
                 refresh();
+                if (!code && ready() && !waiting.empty()) open_program(std::exchange(waiting, ""));
             });
         }).detach();
     }
@@ -651,17 +663,20 @@ struct Manager {
 int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
     string cmd = argc > 1 ? argv[1] : "manager", what = argc > 2 ? argv[2] : "";
+    static string waiting;
+    // A program opened before Winbox is set up: do that first, then go on with the program.
+    if (cmd == "open" && !ready()) { cmd = "manager"; waiting = fs::absolute(what); }
     if (cmd == "manager") {
         GtkApplication *app = gtk_application_new("io.github.p96xl.Winbox", G_APPLICATION_DEFAULT_FLAGS);
         on(app, "activate", [app] {
             GtkWindow *w = gtk_application_get_active_window(app);
-            gtk_window_present(w ? w : GTK_WINDOW((new Manager(app))->win));
+            if (!w) { auto m = new Manager(app); m->waiting = waiting; w = GTK_WINDOW(m->win); }
+            gtk_window_present(w);
         });
         return g_application_run(G_APPLICATION(app), 0, nullptr);
     }
     gtk_init(nullptr, nullptr);
     if (cmd == "error") { show_error(nullptr, "That didn't work", what); return 1; }
-    if (!ready()) { show_error(nullptr, "Winbox is not set up yet", "Open Winbox from your app menu to finish setting it up."); return 1; }
     Dialog::show(fs::absolute(what), nullptr, "", [] { gtk_main_quit(); });
     gtk_main();
     return 0;

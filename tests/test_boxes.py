@@ -48,6 +48,13 @@ class Boxes(unittest.TestCase):
         self.cmd(b, r"reg query HKLM\Software\WinboxStop > W:\s.txt")
         self.assertIn("kept", (b.shared / "s.txt").read_text())
 
+    def test_every_drive_has_the_disks_free_space(self):
+        b = self.box()
+        self.cmd(b, r"(dir C:\ & dir Z:\ & dir W:\) > W:\d.txt")
+        free = [int(l.split()[-3].replace(",", "")) for l in (b.shared / "d.txt").read_text().splitlines() if l.strip().endswith("bytes free")]
+        self.assertEqual(len(free), 3)
+        self.assertLess(max(free) - min(free), 2 << 30, free)      # Z: is in memory, but must not say so
+
     def test_same_program_in_two_boxes_can_be_told_apart(self):
         def add(box):
             menu = box.home / "prefix/pfx/drive_c/ProgramData/Microsoft/Windows/Start Menu"
