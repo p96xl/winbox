@@ -15,12 +15,22 @@ shows up inside as drive **W:**. You choose whether it may also use your own fil
 
 ## Install
 
-For Ubuntu and systems based on it (tested on Ubuntu 24.04 and 26.04, and Linux Mint 22.3), 64-bit Intel or AMD:
+For Ubuntu 24.04 or newer and systems based on it (tested on Ubuntu 24.04 and 26.04, and Linux Mint 22.3), 64-bit Intel or AMD:
+
+1. Download the `.deb` file from the [newest release](https://github.com/p96xl/winbox/releases) (under "Assets").
+2. Double-click it and choose **Install**. Ubuntu warns about every package from outside its own store.
+3. Double-click a Windows program. The first time, Winbox downloads about 1 GB.
+
+This is an early test version. To update, install the newer file the same way.
+
+### Or with one line in a terminal
+
+This builds the newest code instead. Use one way or the other, not both:
 
     wget -qO- https://raw.githubusercontent.com/p96xl/winbox/main/get.sh | sh
 
 Run the same line again to update. It asks for your password only to install missing packages and, on Ubuntu, to
-allow Winbox to make sandboxes. The first time it downloads about 1 GB.
+allow Winbox to make sandboxes.
 From a copy of this repository, `./install.sh` does the same. `~/.local/share/winbox/app/uninstall.sh` removes
 Winbox and keeps your sandboxes.
 
