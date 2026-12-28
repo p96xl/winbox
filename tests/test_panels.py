@@ -33,8 +33,10 @@ class Panels(unittest.TestCase):
     def test_shape(self):
         wm = shutil.which("muffin") or shutil.which("metacity")
         if not wm: self.skipTest("no window manager")
-        p = subprocess.Popen(["dbus-run-session", wm, *["--x11"] * wm.endswith("muffin")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.addCleanup(lambda: (subprocess.run(["pkill", "-P", str(p.pid)]), p.wait(5))); time.sleep(3)
+        # Not as our child: we play the box here, and everything below a box's process counts as the box's.
+        run = 'setsid dbus-run-session "$@" >/dev/null 2>&1 & echo $!'
+        p = int(subprocess.check_output(["sh", "-c", run, "sh", wm, *["--x11"] * wm.endswith("muffin")]))
+        self.addCleanup(lambda: subprocess.run(["pkill", "-s", str(p)])); time.sleep(3)
         self.k, self.ext = w.Desk(), C.CDLL("libXext.so.6"); self.ext.XShapeGetRectangles.restype = C.POINTER(Rect)
         main = self.window("main", 100, 100, 700, 500)
         self.panel = self.window("panel", 150, 200, 200, 300, main).get_window().get_xid()
@@ -46,6 +48,11 @@ class Panels(unittest.TestCase):
         self.assertTrue(self.has(10, 250)); self.assertFalse(self.has(150, 130), "covers the window in front")
         other.destroy(); self.wait(1.5)
         self.assertTrue(self.has(150, 130) and self.has(10, 250), "part of the panel is missing")
+        other = self.window("other", 120, 170, 400, 400); other.present(); self.wait(1)      # all of it covered
+        n, o = C.c_int(), C.c_int(); r = self.ext.XShapeGetRectangles(self.k.d, w.W(self.panel), 0, C.byref(n), C.byref(o))
+        self.assertTrue(n.value, "an empty shape is drawn in full by muffin")
+        self.assertFalse(any(q.x < 200 and q.y < 300 for q in r[:n.value]), "covers the window in front")
+        other.destroy(); self.wait(1.5); self.assertTrue(self.has(150, 130) and self.has(10, 250), "part of the panel is missing")
         self.assertIsNone(watch.poll())
 
 if __name__ == "__main__": unittest.main()

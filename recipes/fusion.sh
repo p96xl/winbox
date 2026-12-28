@@ -47,19 +47,21 @@ x reg add "$k" /ve /d "URL:adskidmgr" /f
 x reg add "$k" /v "URL Protocol" /d "" /f
 x reg add "$k\\shell\\open\\command" /ve /d "\"$win\" \"%1\"" /f
 # Fusion's OpenGL renderer; its Direct3D one shows an empty 3D view under Wine.
-python3 -I - "$c/users/winbox/AppData/Roaming/Autodesk/Neutron Platform/Options/NMachineSpecificOptions.xml" <<'PY'
-import pathlib, re, sys
-f = pathlib.Path(sys.argv[1])
-tag = '<driverOptionId ToolTip="The driver used to display the graphics" UserName="Graphics driver" Value="VirtualDeviceGLCore"/>'
-s = f.read_text(encoding="utf-16") if f.exists() else (
-    '<?xml version="1.0" encoding="UTF-16" standalone="no" ?>\n<OptionGroups>\n  <BootstrapOptionsGroup SchemaVersion="2" '
-    'ToolTip="Special preferences that require the application to be restarted after a change." UserName="Bootstrap">\n'
-    '  </BootstrapOptionsGroup>\n</OptionGroups>\n')
-s = re.sub(r"<driverOptionId[^>]*/>", tag, s) if "<driverOptionId" in s else \
-    s.replace("</BootstrapOptionsGroup>", "  " + tag + "\n  </BootstrapOptionsGroup>", 1)
-f.parent.mkdir(parents=True, exist_ok=True)
-f.write_text(s, encoding="utf-16")
-PY
+options="$c/users/winbox/AppData/Roaming/Autodesk/Neutron Platform/Options/NMachineSpecificOptions.xml"
+tag='<driverOptionId ToolTip="The driver used to display the graphics" UserName="Graphics driver" Value="VirtualDeviceGLCore"/>'
+mkdir -p "$(dirname "$options")"
+if [ -f "$options" ]; then iconv -f UTF-16 -t UTF-8 "$options"; else cat <<'XML'
+<?xml version="1.0" encoding="UTF-16" standalone="no" ?>
+<OptionGroups>
+  <BootstrapOptionsGroup SchemaVersion="2" ToolTip="Special preferences that require the application to be restarted after a change." UserName="Bootstrap">
+  </BootstrapOptionsGroup>
+</OptionGroups>
+XML
+fi > "$options.new"
+if grep -q '<driverOptionId' "$options.new"; then sed -i "s|<driverOptionId[^>]*/>|$tag|g" "$options.new"
+else sed -i "s|</BootstrapOptionsGroup>|  $tag\n  </BootstrapOptionsGroup>|" "$options.new"; fi
+{ printf '\377\376'; iconv -f UTF-8 -t UTF-16LE "$options.new"; } > "$options"
+rm "$options.new"
 "$wb" stop "$box"
 rm -r "$share/setup"
 say "Finished"

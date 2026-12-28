@@ -304,6 +304,8 @@ struct Follower {
             for (auto &r : now.own) left.push_back({a.x + r.x1, a.y + r.y1, a.x + r.x2, a.y + r.y2});
             for (auto &c : over) left = minus(left, c);
             for (auto &r : left) r = {r.x1 - a.x, r.y1 - a.y, r.x2 - a.x, r.y2 - a.y};
+            // Muffin draws a window with an empty shape in full. A spot just outside the window hides it.
+            if (left.empty()) left = {{a.width, a.height, a.width + 1, a.height + 1}};
             if (!redrawn && was->second.left == left) continue;
             reshape(w, left);
             now.left = left;

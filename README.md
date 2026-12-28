@@ -1,6 +1,11 @@
 # Winbox
 
-Run Windows programs on Linux without setting anything up: double-click an `.exe`, pick a sandbox, and it runs.
+**Leave Windows, keep your programs.** Double-click an `.exe`, pick a sandbox, and it runs.
+
+"But I need that one Windows program" is the usual reason to stay on Windows. Winbox is there to take that excuse away:
+no terminal, no second computer, no Windows in a virtual machine. Your programs get their own windows and a place in your
+app menu, and they sign in through your normal browser. If one makes a mess, delete its sandbox and the mess is gone.
+
 Proton does the translating; Linux namespaces (bubblewrap) do the containing.
 
 ![The Winbox window](docs/manager.png)
@@ -25,6 +30,21 @@ Winbox and keeps your sandboxes.
 - Choose a **new** sandbox, an **existing** one (to add to what's in it), or a **throwaway** that is deleted when it closes.
 - Installed programs show up in your **app menu** and in Winbox.
 - Open **Winbox** to change settings, save a copy and go back to it, remove programs or delete a sandbox.
+
+## Autodesk Fusion
+
+Fusion is the program people most often say keeps them on Windows, so it is the one Winbox is tested on hardest. Installing,
+signing in through your own browser, modelling, meshes and saving to the cloud work, with 3D drawn by your graphics card.
+
+It is not a double-click yet. Fusion needs Wine 12 instead of Proton, and `recipes/fusion.sh` does the rest:
+
+1. Unpack a Wine Staging 12 build to `~/.local/share/winbox/runners/wine-12.0-rc2-staging`, with DXVK in its `dxvk` folder.
+2. Run `recipes/fusion.sh`. It downloads Fusion from Autodesk and installs it.
+3. Start Fusion from your app menu and sign in.
+
+Known fault: selected faces don't light up with the "Normal" selection display style. Choose "Simple" in Fusion's preferences.
+
+The goal is to need none of this: download the installer from Autodesk, double-click it, done.
 
 ## Your files
 
@@ -76,8 +96,6 @@ that doesn't register its links, name them yourself:
 
 `browser=off` blocks this. `browser_sites=a.com,b.com` lists sites that open without asking.
 It goes through `inside` as `xdg-open` (inside) -> `browser.cpp` (outside) -> `winbox link`.
-
-`recipes/fusion.sh` installs Autodesk Fusion this way (needs a Wine 12 runner, see above).
 
 ## What the walls do and don't stop
 
