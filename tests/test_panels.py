@@ -53,6 +53,13 @@ class Panels(unittest.TestCase):
         self.assertTrue(n.value, "an empty shape is drawn in full by muffin")
         self.assertFalse(any(q.x < 200 and q.y < 300 for q in r[:n.value]), "covers the window in front")
         other.destroy(); self.wait(1.5); self.assertTrue(self.has(150, 130) and self.has(10, 250), "part of the panel is missing")
+        # A menu lies over the program's own panels and windows that were there before it.
+        side = Gtk.Window(title="side"); side.set_decorated(False); side.set_transient_for(main); side.set_accept_focus(False)
+        side.set_default_size(150, 200); side.add(Gtk.EventBox()); side.move(420, 250); side.show_all(); self.wait(1)
+        dialog = self.window("dialog", 560, 250, 150, 200); dialog.present(); self.wait(1)
+        panel, self.panel = self.panel, self.window("menu", 430, 260, 220, 100, main).get_window().get_xid(); self.wait(1)
+        self.assertTrue(self.has(20, 50), "cut by the program's own panel"); self.assertTrue(self.has(180, 50), "cut by an older window")
+        self.panel = panel
         self.assertIsNone(watch.poll())
 
 if __name__ == "__main__": unittest.main()

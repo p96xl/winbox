@@ -164,6 +164,9 @@ struct Follower {
     std::map<Window, int> mains;                // main window held -> slot
     std::map<Window, Held> held;                // panel -> its slot
     std::map<Window, Cut> cut;                  // panels we have cut something out of
+    std::map<Window, unsigned> age;             // when each of the box's windows last appeared or was switched to: higher is later
+    unsigned ages = 0;
+    Window active_before = 0;
 
     void rescan() {
         decltype(frames) nf;
@@ -187,6 +190,9 @@ struct Follower {
             to[s.win] = old && old->frame == top ? *old : Panel{top, s.a.x - nf[top].x, s.a.y - nf[top].y, false, 0, 0, 0};
         }
         frames = nf; panels = np; maybe = nm;
+        std::map<Window, unsigned> now;
+        for (auto &s : seen) { auto a = age.find(s.win); now[s.win] = a != age.end() ? a->second : ++ages; }
+        age = now;
         for (auto &[w, p] : panels) XShapeSelectInput(k.d, w, ShapeNotifyMask);
     }
 
@@ -268,6 +274,8 @@ struct Follower {
         stat(launched.c_str(), &st);
         if (st.st_mtim.tv_sec != started.tv_sec || st.st_mtim.tv_nsec != started.tv_nsec) { started = st.st_mtim; fresh = true; }
         if (mine) fresh = false;
+        if (active != active_before && age.count(active)) age[active] = ++ages;
+        active_before = active;
         page->active = !active || mine || fresh;
     }
 
@@ -275,7 +283,8 @@ struct Follower {
     void clip() {
         std::set<Window> managed;
         for (auto &[f, w] : clients) managed.insert(w);
-        std::map<Window, Shape> covers;
+        struct Cover { Area at; unsigned age; };        // age 0: not a window of this box
+        std::map<Window, vector<Cover>> covers;
         vector<unsigned long> order;
         for (auto &[w, p] : panels) {
             auto was = cut.find(w);
@@ -287,13 +296,18 @@ struct Follower {
             if (!covers.count(p.frame)) {
                 auto &c = covers[p.frame];
                 auto i = std::find(order.begin(), order.end(), clients.count(p.frame) ? clients[p.frame] : 0);
-                for (Area a; i != order.end() && ++i != order.end(); ) if (k.place(*i, a)) c.push_back(a);
+                for (Area a; i != order.end() && ++i != order.end(); ) {
+                    if (panels.count(*i) || maybe.count(*i) || !k.place(*i, a)) continue;       // the program's own panels are not in the way
+                    auto old = age.find(*i);
+                    c.push_back({a, old != age.end() ? old->second : 0});
+                }
             }
             XWindowAttributes a;
             if (!k.attr(w, a) || !a.width) continue;
             const Shape whole{{a.x, a.y, a.x + a.width, a.y + a.height}};
             Shape left = whole, over;
-            for (auto &c : covers[p.frame]) if (minus(whole, c) != whole) over.push_back(c);
+            // A menu opened after one of the program's own windows belongs in front of it.
+            for (auto &c : covers[p.frame]) if ((!c.age || c.age > age[w]) && minus(whole, c.at) != whole) over.push_back(c.at);
             if (over.empty() && was == cut.end()) continue;
             Cut now{shape(w), {}, {}};
             // A panel gets its shape from its picture, so the program sets a new one when it draws. That is then its own.
