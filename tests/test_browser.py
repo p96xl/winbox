@@ -31,8 +31,8 @@ class Link(unittest.TestCase):
         return f.read_text().strip() if f.exists() else None
 
     def both_ways(self, **kw):
-        b = self.box(browser_sites=["example.com"], links=["wbtest" + uuid.uuid4().hex[:5]], **kw)
-        scheme = b.config["links"][0]
+        b = self.box(browser_sites=["example.com"], **kw)
+        scheme = "wbtest" + uuid.uuid4().hex[:5]
         b.launch("start", [self.URL])
         self.assertEqual(self.wait(self.got), self.URL)
         key = "HKCU\\Software\\Classes\\" + scheme
@@ -41,12 +41,19 @@ class Link(unittest.TestCase):
         b.launch("reg", ["add", key + "\\shell\\open\\command", "/ve", "/d",
                          r'"C:\windows\system32\reg.exe" add HKCU\Software\GotLink /ve /d "%1" /f', "/f"], wait=True)
         back = scheme + ":/login?code=abc-123&state=x%20y"
+        end = time.time() + 45      # Wine writes its registry down every half minute
+        while scheme not in b.config["links"] and time.time() < end: time.sleep(.5)
+        self.assertEqual(b.config["links"], [scheme])
         winbox("link", back)
         for _ in range(10):
             b.launch("cmd", ["/c", r"reg query HKCU\Software\GotLink /ve > W:\link.txt"], wait=True)
-            if back in (b.shared / "link.txt").read_text(): return
+            if back in (b.shared / "link.txt").read_text(): break
             time.sleep(0.3)
-        self.fail((b.shared / "link.txt").read_text() + b.log.read_text()[-1500:])
+        else: self.fail((b.shared / "link.txt").read_text() + b.log.read_text()[-1500:])
+        mime = Path.home() / ".config/mimeapps.list"
+        self.assertIn(scheme, mime.read_text())
+        b.stop(); b.delete()
+        self.assertNotIn(scheme, mime.read_text())      # nothing stays behind on the desktop
 
     def test_proton(self):
         self.both_ways()

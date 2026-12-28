@@ -68,7 +68,9 @@ If something won't start, look at `~/.local/share/winbox/boxes/BOX/last.log`.
 
 When a program opens a web page, Winbox asks, then opens it in your usual browser, so saved
 logins and "Sign in with Google" work. Only `https` pages, and never from a `network=off` sandbox.
-The answer comes back as a special link. Say which kind a sandbox should receive:
+The answer comes back as a special link. When a program registers its kind of link with Windows, Winbox notices within
+half a minute and sends those links to its sandbox, unless a program of your desktop already handles them. For a program
+that doesn't register its links, name them yourself:
 
     winbox config fusion links=adskidmgr
 

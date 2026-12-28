@@ -74,7 +74,6 @@ void browser::check_scheme(const string &s) {
 void browser::register_links(const Args &schemes) {
     std::set<string> known(schemes.begin(), schemes.end());
     for (auto &b : all_boxes()) for (auto &s : b.config()["links"].list) known.insert(s.text);
-    if (known.empty()) return;
     fs::path apps = env_or("HOME", "/") + "/.local/share/applications";
     fs::create_directories(apps);
     string mime;
@@ -82,6 +81,58 @@ void browser::register_links(const Args &schemes) {
     write_file(apps / "winbox-link.desktop", "[Desktop Entry]\nType=Application\nName=Winbox sign-in\nNoDisplay=true\nExec=\"" + (ROOT / "winbox").string() + "\" link %u\nMimeType=" + mime + "\n");
     run({"update-desktop-database", apps});
     for (auto &s : schemes) if (run({"xdg-mime", "default", "winbox-link.desktop", "x-scheme-handler/" + s}).code) throw Error("Could not register '" + s + "' links.");
+}
+
+void browser::forget_links(const Json &links) {
+    std::set<string> gone;
+    for (auto &l : links.list) gone.insert("x-scheme-handler/" + l.text);
+    for (auto &b : all_boxes()) for (auto &l : b.config()["links"].list) gone.erase("x-scheme-handler/" + l.text);
+    if (gone.empty()) return;
+    register_links({});
+    fs::path list = env_or("XDG_CONFIG_HOME", env_or("HOME", "/") + "/.config") + "/mimeapps.list";
+    if (!there(list)) return;
+    string old = read_file(list), text;
+    for (auto &line : split(old, '\n')) {
+        size_t eq = line.find('=');
+        if (eq == string::npos || !gone.count(line.substr(0, eq)) || !starts(line.substr(eq), "=winbox-link.desktop")) text += line + "\n";
+    }
+    if (text == old) return;
+    list = fs::weakly_canonical(list);      // may be a link into someone's settings collection
+    write_file(list.string() + ".winbox", text);
+    fs::rename(list.string() + ".winbox", list);
+}
+
+// Programs that sign in through the browser tell Windows which links are theirs, by a "URL Protocol" value under Software\\Classes\\name.
+void browser::sync_links(const Box &box) {
+    static std::map<string, fs::file_time_type> seen;
+    Json c = box.config(), links = c["links"];
+    if (c["browser"].text == "off" || c["network"].text == "off") return;
+    std::set<string> found;
+    for (string name : {"system.reg", "user.reg"}) {
+        fs::path file = box.home / "prefix/pfx" / name;
+        std::error_code e;
+        auto when = fs::last_write_time(file, e);
+        if (e || fs::is_symlink(file) || seen[name] == when) continue;
+        seen[name] = when;
+        std::ifstream in(file);
+        static const string at = "[Software\\\\Classes\\\\";
+        string key;
+        for (string line; std::getline(in, line); )
+            if (line[0] == '[') { size_t end = line.find(']'); key = starts(line, at) && end != string::npos ? lower(line.substr(at.size(), end - at.size())) : ""; }
+            else if (!key.empty() && starts(line, "\"URL Protocol\"")) found.insert(key);
+    }
+    Args fresh;
+    for (auto &s : found) {
+        if (std::any_of(links.list.begin(), links.list.end(), [&](auto &l) { return l.text == s; }) || links.list.size() + fresh.size() >= 20) continue;
+        try { check_scheme(s); } catch (const Error &) { continue; }
+        // Never take links away from a program of the desktop itself.
+        string now = strip(run({"xdg-mime", "query", "default", "x-scheme-handler/" + s}).text);
+        if (now.empty() || now == "winbox-link.desktop") fresh.push_back(s);
+    }
+    if (fresh.empty()) return;
+    register_links(fresh);
+    for (auto &s : fresh) { links.list.push_back(s); std::cout << "winbox: " << s << ": links now come to this sandbox" << std::endl; }
+    box.configure(Map{{"links", links}});
 }
 
 int browser::deliver(const string &url) {

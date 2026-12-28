@@ -177,11 +177,14 @@ fs::path Box::undo() const {
 }
 
 void Box::remove() const {
+    Json links;
     {
         Lock hold = stopped(5);
+        links = config()["links"];
         menu::remove(*this);
         fs::remove_all(dir);
     }
+    browser::forget_links(links);
     std::error_code e;
     fs::remove(shared, e);      // only if empty: files the user put there are kept
 }
@@ -387,7 +390,7 @@ int Box::supervise() const {
         while (waitpid(p, &st, WNOHANG) == 0) {
             pollfd w{fd, POLLIN, 0};
             if (poll(&w, 1, 5000) != 0) continue;
-            try { if (!temp) menu::sync(*this); } catch (const std::exception &e) { std::cout << "winbox: menu: " << e.what() << std::endl; }
+            try { if (!temp) menu::sync(*this); browser::sync_links(*this); } catch (const std::exception &e) { std::cout << "winbox: " << e.what() << std::endl; }
             if (waitpid(watcher, nullptr, WNOHANG) != 0) watcher = start_watch();
             // Helpers and updaters often stay behind and would keep the box open for ever. Once there
             // has been no window, no launched program and hardly any work for a minute, close it.
@@ -405,7 +408,7 @@ int Box::supervise() const {
         kill(watcher, SIGTERM);
         finish(watcher);
         if (real_dir(home / "incoming")) fs::remove_all(home / "incoming");
-        if (!temp) { menu::sync(*this, true); drop_unlisted_copies(); }
+        if (!temp) { menu::sync(*this, true); browser::sync_links(*this); drop_unlisted_copies(); }
     }
     if (temp) remove();
     return code;

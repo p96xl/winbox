@@ -88,6 +88,8 @@ string check_url(const string &url);        // the site's name if we would open 
 void check_scheme(const string &scheme);
 void listen(const Box &box);
 void register_links(const Args &schemes);
+void forget_links(const Json &links);        // after a sandbox is deleted
+void sync_links(const Box &box);     // hook up the kinds of links its programs have registered with Windows
 int deliver(const string &url);
 }
 
