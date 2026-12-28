@@ -37,8 +37,10 @@ class Walls(unittest.TestCase):
         spec = json.dumps({"home": str(Path.home()), "secret": str(secret), "tcp": tcp})
         with tempfile.TemporaryDirectory() as t:
             cmd = core.command(box, Path(t))
-            i = cmd.index(str(core.LIB / "agent.py"))
-            cmd[i] = str(ROOT / "tests/probe.py")
+            i = len(cmd) - 1 - cmd[::-1].index("/opt/winbox/inside")      # the agent: put the probe in its place
+            cmd[i:] = ["/usr/bin/python3", "-I", "/opt/winbox/probe.py"]
+            i = cmd.index("/opt/winbox/steady.so")
+            cmd[i + 1:i + 1] = ["--ro-bind", str(ROOT / "tests/probe.py"), "/opt/winbox/probe.py"]
             r = subprocess.run(cmd + [spec], capture_output=True, text=True, timeout=50)
         self.assertEqual(r.returncode, 0, r.stderr)
         d = json.loads(r.stdout)

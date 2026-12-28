@@ -10,7 +10,7 @@ PROTONS = RUNTIME / "Steam/compatibilitytools.d"
 RUNNERS = DATA / "runners"      # plain Wine builds: a folder with bin/wine, optionally dxvk/
 PASTA = DATA / "tools/passt/usr/bin/pasta"
 DNS = "169.254.1.53"
-HOST = "169.254.1.1"    # pasta maps its gateway to this computer's localhost; walls.py blocks it
+HOST = "169.254.1.1"    # pasta maps its gateway to this computer's localhost; src/inside.cpp blocks it
 NETWORKS = {"internet": "Internet only (home network blocked)", "off": "No network", "full": "Internet and home network"}
 FILES = {"shared": "Only its own shared folder", "folders": "My Documents, Downloads, Pictures...", "home": "My home folder"}
 FILES_HINT = {"shared": "Programs can't see your other files.",
@@ -355,7 +355,7 @@ class Box:
     def refresh(self):
         """Before starting something: if settings or winbox itself changed and only helpers are left, start afresh."""
         try:
-            changed = max(f.stat().st_mtime for f in [self.dir / "config.json", *LIB.glob("*.py"), *LIB.glob("*.c")])
+            changed = max(f.stat().st_mtime for f in [self.dir / "config.json", *LIB.glob("*.py"), *LIB.glob("*.c"), *(LIB.parent / "src").iterdir()])
             if changed <= (self.dir / "pid").stat().st_mtime or not self.running:
                 return
         except OSError:
@@ -396,17 +396,27 @@ class Box:
                     shutil.rmtree(d)
 
 
+def build(name, sources, *cmd):
+    """Compile one of the C and C++ parts if it is missing or older than its source."""
+    out, sources = DATA / "tools" / name, [LIB.parent / x for x in sources]
+    if not out.exists() or out.stat().st_mtime < max(x.stat().st_mtime for x in sources):
+        out.parent.mkdir(parents=True, exist_ok=True)
+        new = out.with_name(f"{name}.{os.getpid()}")
+        try:
+            subprocess.run([*cmd, "-O2", "-s", "-o", new, sources[0]], check=True)
+        except (OSError, subprocess.CalledProcessError):
+            raise WinboxError(f"Could not build {name}. Run the installer again to get the missing packages.") from None
+        new.replace(out)
+    return out
+
+
 def steady():
-    """steady.c compiled, or None without a C compiler: then late panel moves show for a moment."""
-    src, lib = LIB / "steady.c", DATA / "tools/steady.so"
-    with contextlib.suppress(OSError, subprocess.CalledProcessError):
-        if not lib.exists() or lib.stat().st_mtime < src.stat().st_mtime:
-            lib.parent.mkdir(parents=True, exist_ok=True)
-            new = lib.with_name(f"steady.{os.getpid()}")
-            subprocess.run(["cc", "-O2", "-shared", "-fPIC", "-o", new, src, "-ldl"], check=True)
-            new.replace(lib)
-        return lib
-    return None
+    return build("steady.so", ["winboxlib/steady.c"], "cc", "-shared", "-fPIC")
+
+
+def inside():
+    """Agent, firewall and link opener. Static, so it runs in any runtime."""
+    return build("inside", ["src/inside.cpp", "src/json.hpp"], "g++", "-std=c++20", "-static")
 
 
 def user_folders():
@@ -538,7 +548,7 @@ def command(box, tmp, setup=False):
         "machine-id": "%032x\n" % (abs(hash_name(box.name)) or 1),
     }
     a = base_sandbox()
-    a.remove("--unshare-ipc")       # walls.py has already made a private one, with shared memory off
+    a.remove("--unshare-ipc")       # src/inside.cpp has already made a private one, with shared memory off
     for n, text in files.items():
         (tmp / n).write_text(text)
         a += ["--ro-bind", tmp / n, f"/etc/{n}"]
@@ -546,13 +556,12 @@ def command(box, tmp, setup=False):
     proton = c["proton"] or newest_proton()
     a += ["--ro-bind", "/sys", "/sys", "--dir", "/run/user/1000", "--chmod", "0700", "/run/user/1000",
           "--bind", box.home, H, "--bind", box.shared, f"{H}/Shared", "--bind", box.run, f"{H}/.winbox",
-          "--ro-bind", LIB / "agent.py", "/opt/winbox/agent.py",
-          "--ro-bind", LIB / "open_shim.py", "/opt/winbox/bin/xdg-open", "--ro-bind", RUNTIME / "umu", "/opt/winbox/runtime/umu",
+          "--ro-bind", inside(), "/opt/winbox/inside",
+          "--ro-bind", inside(), "/opt/winbox/bin/xdg-open", "--ro-bind", RUNTIME / "umu", "/opt/winbox/runtime/umu",
           "--ro-bind", runner_dir(proton), "/opt/winbox/proton"]
     if not setup:
         a += files_for(box)
-    if lib := steady():
-        a += ["--ro-bind", lib, "/opt/winbox/steady.so"]
+    a += ["--ro-bind", steady(), "/opt/winbox/steady.so"]
     # Proton's container locks this file; give each box its own so the runtime stays read-only.
     for ref in (RUNTIME / "umu/steamrt4").glob("steamrt4_platform_*/files/.ref"):
         (tmp / "ref").touch()
@@ -589,7 +598,7 @@ def command(box, tmp, setup=False):
         a += ["--setenv", k, v]
     a += ["--chdir", H]
     prog = ["/opt/winbox/runtime/umu/steamrt4/_v2-entry-point", "--verb=waitforexitandrun", "--",
-            "/usr/bin/python3", "-I", "/opt/winbox/agent.py", *["setup"] * setup]
+            "/opt/winbox/inside", "agent", *["setup"] * setup]
     if c["network"] == "off":
         a += ["--unshare-net"]
         pre = [own("unshare"), "--user", "--map-root-user", "--"]
@@ -597,7 +606,7 @@ def command(box, tmp, setup=False):
         # The box gets its own network stack. pasta relays it as an ordinary user process.
         pre = [PASTA, "--quiet", "-4", "--config-net", "-a", "169.254.1.2", "-n", "16", "-g", HOST, "--dns-forward", DNS,
                "-t", "none", "-u", "none", "-T", "none", "-U", "none", "--"]
-    pre += ["/usr/bin/python3", "-I", LIB / "walls.py", c["network"]]
+    pre += [inside(), "walls", c["network"]]
     a += prog
     return [str(x) for x in pre + a]
 

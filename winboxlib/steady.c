@@ -8,11 +8,14 @@
    Last, a program in the background may not pull itself to the front, the same rule Windows has. Everything else goes through untouched. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <link.h>
+#include <poll.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -204,4 +207,19 @@ int XSendEvent(void *d, XID w, int propagate, long mask, void *event)
         }
     }
     return next(d, w, propagate, mask, event);
+}
+
+/* Uploads. Windows programs send zero bytes to ask "tell me when there is room to send again"; Windows then answers
+   "would block" if there is none, and gives the signal later. Linux always answers "sent", so Wine never gives the
+   signal and the program sleeps up to a second after every 64 KB (curl, and all that is built on it). */
+ssize_t sendmsg(int fd, const struct msghdr *m, int flags)
+{
+    static __typeof__(&sendmsg) next; size_t i, n = 0; int type = 0; socklen_t len = sizeof(type);
+    if (!next) next = dlsym(RTLD_NEXT, "sendmsg");
+    for (i = 0; i < m->msg_iovlen; i++) n += m->msg_iov[i].iov_len;
+    if (!n && !m->msg_controllen && !m->msg_name && !getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &len) && type == SOCK_STREAM) {
+        struct pollfd p = { fd, POLLOUT, 0 };
+        if (poll(&p, 1, 0) == 0) { errno = EAGAIN; return -1; }
+    }
+    return next(fd, m, flags);
 }

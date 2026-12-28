@@ -22,7 +22,6 @@ say "Sandbox"
 "$wb" config "$box" proton="$wine" links=adskidmgr env.QTWEBENGINE_DISABLE_SANDBOX=1 \
   env.QTWEBENGINE_CHROMIUM_FLAGS=--no-sandbox env.QT_QUICK_BACKEND=software >/dev/null
 o='HKCU\Software\Wine\DllOverrides'
-x reg add "$o" /v adpclientservice.exe /d "" /f          # Autodesk's usage-tracking service
 x reg add "$o" /v AdCefWebBrowser.exe /d builtin /f
 x reg add "$o" /v msvcp140 /d native,builtin /f
 x reg add "$o" /v mfc140u /d native /f

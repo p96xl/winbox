@@ -73,7 +73,7 @@ The answer comes back as a special link. Say which kind a sandbox should receive
     winbox config fusion links=adskidmgr
 
 `browser=off` blocks this. `browser_sites=a.com,b.com` lists sites that open without asking.
-It goes through `open_shim.py` (inside) -> `browser.py` (outside) -> `winbox link`.
+It goes through `inside` as `xdg-open` (inside) -> `browser.py` (outside) -> `winbox link`.
 
 `recipes/fusion.sh` installs Autodesk Fusion this way (needs a Wine 12 runner, see above).
 
@@ -93,13 +93,14 @@ A running sandbox uses about 660 MB of memory for Proton's runtime, on top of th
 ## How it works
 
 `manager.py` is the main window. `gui.py` asks which sandbox to use, `core.py` copies the program into the box and starts one supervisor per running box.
-The supervisor starts `pasta` (private network) -> `walls.py` (firewall, shared memory off) -> `bwrap` -> Proton's
-container -> `agent.py`, which launches programs. Later programs join the same agent, because two
+The supervisor starts `pasta` (private network) -> `inside walls` (firewall, shared memory off) -> `bwrap` -> Proton's
+container -> `inside agent`, which launches programs. `inside` is `src/inside.cpp`, compiled on first use: winbox is moving from
+Python to C++, piece by piece. Later programs join the same agent, because two
 wineservers on one registry would corrupt it. `windows.py` keeps floating panels with
 their main window and notices when a box has no windows left. `steady.c` (compiled on
 first use, needs `cc`) stops slow programs from throwing those panels to outdated places
 meanwhile, and tells them where their window is once it rests instead of at every step. Both also keep
-programs in the background from pulling themselves, or their floating panels, over the window you are using. It also makes the mouse's back and forward buttons work in open/save windows. `menu.py` turns Windows shortcuts into menu entries.
+programs in the background from pulling themselves, or their floating panels, over the window you are using. It also keeps uploads from crawling and makes the mouse's back and forward buttons work in open/save windows. `menu.py` turns Windows shortcuts into menu entries.
 
 ## Tests
 
@@ -107,6 +108,7 @@ Use an invisible display (`Xvfb :8 -ac -screen 0 1000x700x24`, then `DISPLAY=:8`
 
     python3 tests/test_walls.py     # needs internet and a router page on port 80
     python3 tests/test_boxes.py     # opens Notepad briefly
+    python3 tests/test_steady.py
     python3 tests/test_browser.py   # uses a stand-in browser
     python3 tests/test_manager.py   # drives the Winbox window
     python3 tests/test_front.py     # on an empty display of its own; needs muffin or metacity

@@ -8,7 +8,7 @@ types="application/x-ms-dos-executable application/vnd.microsoft.portable-execut
 [ "$(uname -m)" = x86_64 ] || { echo "Winbox needs a 64-bit Intel or AMD computer."; exit 1; }
 
 missing=
-for p in bubblewrap nftables python3 python3-gi gir1.2-gtk-3.0 zenity xauth libxres1 libxext6 xdg-utils desktop-file-utils ca-certificates gcc libc6-dev; do
+for p in bubblewrap nftables python3 python3-gi gir1.2-gtk-3.0 zenity xauth libxres1 libxext6 xdg-utils desktop-file-utils ca-certificates g++ libc6-dev; do
     [ "$(dpkg-query -W -f '${db:Status-Status}' "$p" 2>/dev/null || true)" = installed ] || missing="$missing $p"
 done
 if [ -n "$missing" ]; then

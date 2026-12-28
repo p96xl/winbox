@@ -128,3 +128,13 @@ installs, signs in through the normal browser, opens a design with a working 3D 
   the user agreed to tracking and waits about 11 s, then 30 s (`CommunicationTimeOut` in `AdpSDKGlobal.config`).
 - With the same registry the service ends at once with code 53; in a sandbox without that setting it runs.
 - Found with `tests/stuck_where.py` and Fusion's log ("[ADP] Blocked while refreshing preferences").
+
+### 11. Uploads are limited to about 128 KB/s per connection (2026-12-27)
+
+- **Seen:** curl 8.24.0 for Windows (mingw build) uploading 4 MB: 131,065 B/s under Wine 12.0-rc2 Staging and GE-Proton11, 4.6 MB/s for Linux curl on the
+  same line. Also without winbox's network layer. Fusion's uploads: 96 KB/s per connection.
+- **Trace:** bursts of 4 x 16 KB until the socket is full, then an empty `sendmsg` that returns 0, then nothing for 1.00 s.
+- **Cause:** curl sends zero bytes to get FD_WRITE signalled again. Windows fails that with WSAEWOULDBLOCK when there is no room; on
+  Linux an empty send always succeeds, so the event is never armed and curl waits for its timeout.
+- **Checked:** making an empty send on a full stream socket fail with EAGAIN (in `steady.c`) gives 2.4 to 3.7 MB/s.
+- `tests/test_steady.py` shows the Linux behaviour.

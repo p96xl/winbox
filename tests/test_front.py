@@ -1,6 +1,6 @@
 """A window that opens by itself while you use another program must not take over; one you just started must.
 Needs an invisible display with nothing on it, and muffin or metacity. usage: DISPLAY=:9 python3 tests/test_front.py"""
-import os, shutil, subprocess, sys, time, unittest, uuid
+import os, shutil, signal, subprocess, sys, time, unittest, uuid
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "winboxlib")]
@@ -51,5 +51,36 @@ class Front(unittest.TestCase):
         self.assertEqual(self.owner(), "other", "the late window took over")
         order = self.k.prop(self.k.root.value, "_NET_CLIENT_LIST_STACKING")
         self.assertFalse(self.mine().owns(order[-1]), "the late window lies on top")
+
+    def test_hang(self):
+        """A program that hangs handles old clicks once it wakes up. By then you may be using something else."""
+        def pid(): return next((int(d) for d in os.listdir("/proc") if d.isdigit() and self.b_owns(int(d)) and "notepad" in self.cmdline(int(d)) and "cmd" not in self.cmdline(int(d))), 0)
+        other = subprocess.Popen([sys.executable, "-c", OTHER], stderr=subprocess.DEVNULL); self.addCleanup(other.kill); time.sleep(1.5)
+        self.b.launch("notepad"); self.assertEqual(self.until("box"), "box"); time.sleep(1.5)
+        wins = self.k.prop(self.k.root.value, "_NET_CLIENT_LIST"); mine = next(x for x in wins if self.mine().owns(x)); theirs = next(x for x in wins if not self.mine().owns(x))
+        go = lambda x: subprocess.run(["wmctrl", "-ia", hex(x)], check=True)
+        np = pid(); self.assertTrue(np); bad = []
+        for i in range(6):
+            go(theirs); time.sleep(.6); os.kill(np, signal.SIGSTOP)
+            try: go(mine); time.sleep(.4); go(theirs); time.sleep(.8)
+            finally: os.kill(np, signal.SIGCONT)
+            for _ in range(15):
+                time.sleep(.1)
+                if self.owner() != "other" or self.mine().owns(self.k.prop(self.k.root.value, "_NET_CLIENT_LIST_STACKING")[-1]): bad.append(i); break
+        go(mine); self.assertEqual(self.until("box", 5), "box", "clicking it must still work")
+        self.assertEqual(bad, [], "came to the front by itself after a hang")
+
+    def cmdline(self, p):
+        try: return open(f"/proc/{p}/cmdline").read().lower()
+        except OSError: return ""
+
+    def b_owns(self, p):
+        """Is p a child of this box's supervisor, however deep?"""
+        top = int((self.b.dir / "pid").read_text())
+        while p > 1:
+            if p == top: return True
+            try: p = int(open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[1])
+            except OSError: return False
+        return False
 
 if __name__ == "__main__": unittest.main()
