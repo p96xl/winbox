@@ -100,7 +100,7 @@ Not every Windows program works. Winbox is new and has been used mostly on X11; 
 
 `proton=` also takes a plain Wine build: unpack it to `~/.local/share/winbox/runners/NAME`
 (so `NAME/bin/wine` exists), with DXVK in `NAME/dxvk` if you want 3D. Pick it before the
-sandbox's first run.
+sandbox's first run. For pages that programs show with Internet Explorer, it also needs Wine Gecko in `NAME/share/wine/gecko`.
 
 A sandbox closes itself about a minute after its last window, once only background helpers are left.
 Changed settings apply the next time a program starts with no windows open. `linger=yes` turns the

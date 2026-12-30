@@ -92,7 +92,7 @@ static void end_windows() {
 // Direct3D through Vulkan. Proton brings its own; plain Wine needs it copied in.
 static void install_dxvk() {
     for (auto [from, to] : {std::pair{"x86_64-windows", "system32"}, {"i386-windows", "syswow64"}})
-        for (string dll : {"d3d9", "d3d10core", "d3d11", "dxgi"})
+        for (string dll : {"d3d9", "d3d10core", "d3d11", "dxgi", "d3d12", "d3d12core"})
             if (fs::path f = proton_dir + "/dxvk/" + from + "/" + dll + ".dll"; fs::exists(f))
                 fs::copy_file(f, PREFIX + "/pfx/drive_c/windows/" + to + "/" + dll + ".dll", fs::copy_options::overwrite_existing);
 }
@@ -146,7 +146,11 @@ static void prepare() {
     const string dos = PREFIX + "/pfx/dosdevices";
     if (!fs::exists(HOME + "/.ready")) {
         Env quiet;
-        if (plain) quiet["WINEDLLOVERRIDES"] = "mscoree,mshtml=;winemenubuilder.exe=d";     // or it stops to ask about optional downloads
+        if (plain) {
+            // Without its .NET (mono) or browser (gecko), Wine stops to ask about downloading them. With them, they must be set up now, or never work.
+            auto have = [](const char *what) { std::error_code e; return fs::is_directory(proton_dir + "/share/wine/" + what, e); };
+            quiet["WINEDLLOVERRIDES"] = string(have("mono") ? "" : "mscoree=;") + (have("gecko") ? "" : "mshtml=;") + "winemenubuilder.exe=d";
+        }
         int code = finish(proton("waitforexitandrun", {"cmd", "/c", "exit"}, HOME, quiet));
         if (code || !fs::is_directory(dos)) throw runtime_error("Windows setup failed (code " + std::to_string(code) + ")");
         if (plain) install_dxvk();
@@ -282,7 +286,7 @@ static int agent(bool only_setup) {
         // OpenGL inside a window: Wine copies the picture before it has arrived, so the last one stays up (UPSTREAM.md, 12).
         // Costs the limit to the screen's refresh rate. Proton doesn't have the problem.
         setenv("vblank_mode", "0", 0);
-        if (fs::is_directory(proton_dir + "/dxvk")) setenv("WINEDLLOVERRIDES", "d3d9,d3d10core,d3d11,dxgi=n,b;winemenubuilder.exe=d", 0);
+        if (fs::is_directory(proton_dir + "/dxvk")) setenv("WINEDLLOVERRIDES", "d3d9,d3d10core,d3d11,dxgi,d3d12,d3d12core=n,b;winemenubuilder.exe=d", 0);
     }
     fs::create_directories(plain ? PREFIX + "/pfx" : PREFIX);
     fs::create_directories(HOME + "/.steam");

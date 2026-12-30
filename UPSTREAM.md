@@ -197,4 +197,7 @@ selection highlights are missing; here they show. Started twice on a display wit
 - **Known already:** the LinDobe project (github.com/le-birnes/LinDobe, docs/DEVLOG.md, 2026-10-02) describes the same and names the causes in Wine's
   mshtml: `FEATURE_BROWSER_EMULATION` ignored, `queryCommandSupported` not implemented, `location.port` filled in for the standard port. After sign-in,
   `AddPackageAsync` not being implemented stopped the installation.
+- **Already reported: Wine bug 60082** (July 2026, Adobe Elements) has the browser mode, the port and `queryCommandSupported`, with test programs and patches.
+  Bug 59407 is about appx packages. **So don't open a new one.** New from us: Creative Cloud's installer has it too, also on plain Wine 12.0-rc2.
+- **Checked:** with LinDobe 0.9.3's Wine in a Winbox sandbox the same installer reaches Adobe's sign-in page. Not tried: signing in and anything after.
 - **Not checked by us:** that these fixes are enough on Proton. Their patches were written with AI, so they can't go to Wine as they are; a report with test pages can.
