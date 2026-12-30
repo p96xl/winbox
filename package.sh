@@ -54,7 +54,7 @@ Version: $v
 Architecture: amd64
 Maintainer: p96xl <23285374+p96xl@users.noreply.github.com>
 Installed-Size: $(du -sk "$r/usr" | cut -f1)
-Depends: libc6 (>= 2.38), libstdc++6 (>= 13), libgtk-3-0t64 | libgtk-3-0, libx11-6, libxext6, libxres1, libpng16-16t64 | libpng16-16, bubblewrap, nftables, zenity, xauth, xdg-utils, desktop-file-utils, ca-certificates, curl
+Depends: libc6 (>= 2.38), libstdc++6 (>= 13), libgtk-3-0t64 | libgtk-3-0, libx11-6, libxext6, libxres1, libpng16-16t64 | libpng16-16, bubblewrap, nftables, zenity, xauth, xdg-utils, desktop-file-utils, ca-certificates, curl, zstd, xz-utils
 Recommends: libnotify-bin
 Section: utils
 Priority: optional

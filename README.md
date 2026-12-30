@@ -47,6 +47,9 @@ Winbox and keeps your sandboxes.
   knows it, what the program's own logs say, and a report you can copy or save. Winbox also shows a notification when it knows why a program stopped.
 - If a program needs **Microsoft Visual C++ or .NET**, Winbox says so under **Problems** and adds it with one click, straight from Microsoft.
   You can also add them from the sandbox's menu. (The older .NET Framework can't be added; Proton has its own replacement for that.)
+- **Adobe's programs** get special treatment: Winbox runs them with [LinDobe](https://github.com/le-birnes/LinDobe), a separate project made for them,
+  and fetches it by itself the first time (up to 260 MB). Start with Adobe's own Creative Cloud installer; you need your own Adobe account.
+  So far tested up to Adobe's sign-in page.
 - **C: drive** in Winbox opens the sandbox's Windows folders (Program Files, users, Windows...) in your file manager.
 - Open **Winbox** to change settings, save a copy and go back to it, remove programs or delete a sandbox.
 

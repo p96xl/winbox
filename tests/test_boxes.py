@@ -133,6 +133,24 @@ class Boxes(unittest.TestCase):
         for bad in ("dotnet3", "dotnet8/../x", "vc1999"):     # not offered by Microsoft any more, or not a part
             self.assertNotEqual(subprocess.run([ROOT / "winbox", "add", b.name, bad], capture_output=True).returncode, 0, bad)
 
+    @unittest.skipUnless((RUNNERS / "adobe-lindobe-0.9.3/setup.bat").exists(), "needs LinDobe, which Winbox gets with the first Adobe program")
+    def test_adobe_programs_get_their_engine(self):
+        t = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, t)
+        def program(signer):        # just enough of a signed .exe
+            pe = b"PE\0\0" + bytes(20) + (0x20b).to_bytes(2, "little") + bytes(110 + 32)
+            head = b"MZ" + bytes(58) + (64).to_bytes(4, "little") + pe
+            return head + (len(head) + 8).to_bytes(4, "little") + (500).to_bytes(4, "little") + signer.ljust(500, b"\0")
+        (t / "adobe.exe").write_bytes(program(b"Adobe Inc.")); (t / "other.exe").write_bytes(program(b"Someone Else"))
+        a, b = self.box(), self.box()
+        winbox("run", a.name, t / "adobe.exe", code=True)
+        self.assertIn("adobe-lindobe", winbox("config", a.name))
+        winbox("run", b.name, t / "other.exe", code=True)
+        self.assertNotIn("lindobe", winbox("config", b.name))
+        winbox("run", b.name, t / "adobe.exe", code=True)           # Windows is set up in it already: stays as it is
+        self.assertNotIn("lindobe", winbox("config", b.name))
+        winbox("stop", a.name)                                      # writes the registry
+        self.assertIn("Selawik", (a.home / "prefix/pfx/user.reg").read_text(errors="replace"))
+
     def test_same_program_in_two_boxes_can_be_told_apart(self):
         def add(box):
             menu = box.home / "prefix/pfx/drive_c/ProgramData/Microsoft/Windows/Start Menu"

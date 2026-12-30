@@ -92,7 +92,7 @@ static void end_windows() {
 // Direct3D through Vulkan. Proton brings its own; plain Wine needs it copied in.
 static void install_dxvk() {
     for (auto [from, to] : {std::pair{"x86_64-windows", "system32"}, {"i386-windows", "syswow64"}})
-        for (string dll : {"d3d9", "d3d10core", "d3d11", "dxgi", "d3d12", "d3d12core"})
+        for (string dll : {"d3d9", "d3d10core", "d3d11", "dxgi", "d3d12", "d3d12core", "d3d12_vkd3d"})
             if (fs::path f = proton_dir + "/dxvk/" + from + "/" + dll + ".dll"; fs::exists(f))
                 fs::copy_file(f, PREFIX + "/pfx/drive_c/windows/" + to + "/" + dll + ".dll", fs::copy_options::overwrite_existing);
 }
@@ -154,6 +154,8 @@ static void prepare() {
         int code = finish(proton("waitforexitandrun", {"cmd", "/c", "exit"}, HOME, quiet));
         if (code || !fs::is_directory(dos)) throw runtime_error("Windows setup failed (code " + std::to_string(code) + ")");
         if (plain) install_dxvk();
+        // What else this Wine wants done once, see engine.cpp.
+        if (plain && fs::exists(proton_dir + "/setup.bat") && finish(proton("waitforexitandrun", {"cmd", "/c", "Z:\\opt\\winbox\\proton\\setup.bat"}, HOME, quiet))) throw runtime_error("Windows setup failed");
         std::ofstream(HOME + "/.ready");
     }
     auto exists = [](const string &p) { return fs::symlink_status(p).type() != fs::file_type::not_found; };
@@ -286,7 +288,7 @@ static int agent(bool only_setup) {
         // OpenGL inside a window: Wine copies the picture before it has arrived, so the last one stays up (UPSTREAM.md, 12).
         // Costs the limit to the screen's refresh rate. Proton doesn't have the problem.
         setenv("vblank_mode", "0", 0);
-        if (fs::is_directory(proton_dir + "/dxvk")) setenv("WINEDLLOVERRIDES", "d3d9,d3d10core,d3d11,dxgi,d3d12,d3d12core=n,b;winemenubuilder.exe=d", 0);
+        if (fs::is_directory(proton_dir + "/dxvk") && !fs::exists(proton_dir + "/setup.bat")) setenv("WINEDLLOVERRIDES", "d3d9,d3d10core,d3d11,dxgi,d3d12,d3d12core=n,b;winemenubuilder.exe=d", 0);
     }
     fs::create_directories(plain ? PREFIX + "/pfx" : PREFIX);
     fs::create_directories(HOME + "/.steam");

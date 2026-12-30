@@ -101,7 +101,10 @@ static int go(Args a) {
     if (cmd == "_command") { for (auto &x : command(b, take(a))) std::cout << x << '\0'; return 0; }
     if (cmd == "log") { std::cout << report(b).text(b); return 0; }
     if (cmd == "add") { string part = take(a); parts::add(b, part); std::cout << parts::title(part) << " is in " << b.name << "\n"; return 0; }
-    if (cmd == "run") { string f = b.add_program(take(a), folder); return b.launch(f, a, true); }
+    if (cmd == "run") {
+        const string what = take(a);
+        if (!b.used()) b.configure(engine::settings_for(what, [](const string &s) { std::cerr << s << std::endl; }));
+        string f = b.add_program(what, folder); return b.launch(f, a, true); }
     if (cmd == "exec") {
         if (a.empty()) throw Error("Say what to run, for example: winbox exec " + b.name + " regedit");
         string what = take(a);

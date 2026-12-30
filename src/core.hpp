@@ -37,6 +37,7 @@ struct Box {
 
     Lock stopped(double wait = 0) const;        // proves it is not running and keeps it that way
     bool running() const;
+    bool used() const { return there(home / ".ready"); }        // Windows is set up in it, so the engine must stay
     vector<fs::path> snapshots() const;
     fs::path snapshot() const;
     fs::path undo() const;
@@ -92,6 +93,12 @@ string for_dll(const string &dll);              // the part this file belongs to
 string for_address(const string &line);         // the .NET a program asks for in its error message, or empty
 bool present(const Box &b, const string &part);
 void add(const Box &b, const string &part);     // takes a while
+}
+
+// engine.cpp: another engine than Proton for programs that need one
+namespace engine {
+string for_program(const string &path);         // its name, or empty for Proton
+Json settings_for(const string &path, const Status &status = {});       // downloads it the first time
 }
 
 // sandbox.cpp

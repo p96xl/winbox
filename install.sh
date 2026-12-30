@@ -8,7 +8,7 @@ types="application/x-ms-dos-executable application/vnd.microsoft.portable-execut
 [ "$(uname -m)" = x86_64 ] || { echo "Winbox needs a 64-bit Intel or AMD computer."; exit 1; }
 
 missing=
-for p in bubblewrap nftables zenity xauth xdg-utils desktop-file-utils ca-certificates curl g++ libc6-dev make pkg-config libgtk-3-dev libx11-dev libxext-dev libxres-dev libpng-dev; do
+for p in bubblewrap nftables zenity xauth xdg-utils desktop-file-utils ca-certificates curl zstd xz-utils g++ libc6-dev make pkg-config libgtk-3-dev libx11-dev libxext-dev libxres-dev libpng-dev; do
     [ "$(dpkg-query -W -f '${db:Status-Status}' "$p" 2>/dev/null || true)" = installed ] || missing="$missing $p"
 done
 if [ -n "$missing" ]; then

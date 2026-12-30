@@ -165,6 +165,8 @@ struct Dialog : std::enable_shared_from_this<Dialog> {
         gtk_widget_set_halign(buttons, GTK_ALIGN_END);
         W form = stack_of(true, 10, {file, g, rows[0], rows[1], hint, folder});
         if (needs) gtk_box_pack_start(GTK_BOX(form), label("It looks like it needs the rest of \"" + root.filename().string() + "\".", true), FALSE, FALSE, 0);
+        const string special = engine::for_program(bad ? path : real.string());
+        if (!special.empty()) gtk_box_pack_start(GTK_BOX(form), label("This is an Adobe program. Winbox runs it with LinDobe, which is made for those, and gets it by itself the first time (up to 260 MB). Give it a new sandbox.", true, 44), FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(form), buttons, FALSE, FALSE, 0);
 
         W spin = gtk_spinner_new();
@@ -178,7 +180,7 @@ struct Dialog : std::enable_shared_from_this<Dialog> {
         gtk_window_set_default(GTK_WINDOW(win), go);
         for (W r : {fresh, old, temp}) on(r, "toggled", [this] { refresh(); });
         gtk_widget_show_all(win);
-        if (any && !suggest.empty() && picked(which) == suggest) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(old), TRUE);
+        if (any && !suggest.empty() && picked(which) == suggest && (special.empty() || !Box(suggest).used() || Box(suggest).config()["proton"].text == special)) gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(old), TRUE);
         refresh();
         gtk_widget_grab_focus(go);
     }
@@ -201,10 +203,14 @@ struct Dialog : std::enable_shared_from_this<Dialog> {
         } catch (const Error &e) { return error(e.what()); }
         if (make) set_text(status, "Setting up a new sandbox. This takes a moment...");
         gtk_stack_set_visible_child_name(GTK_STACK(pages), "wait");
-        std::thread([self = shared_from_this(), b = *box, make, whole, throwaway, settings] {
+        std::thread([self = shared_from_this(), b = *box, make, whole, throwaway, settings]() mutable {
             bool made = false;
             try {
-                if (make) { b.create(settings); made = true; }
+                if (make || !b.used()) {
+                    const Json more = engine::settings_for(self->path, [self](const string &s) { later([self, s] { if (self->open) set_text(self->status, s); }); });
+                    if (make) { for (auto &[k, v] : more.map) settings.set(k, v); b.create(settings); made = true; }
+                    else b.configure(more);
+                }
                 b.launch(b.add_program(self->path, whole));
                 later([self] { if (self->open) gtk_widget_destroy(self->win); });
             } catch (const std::exception &e) {
