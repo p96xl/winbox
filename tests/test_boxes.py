@@ -185,12 +185,16 @@ class Boxes(unittest.TestCase):
         return False
 
     def test_open_window_keeps_a_box_open(self):
-        os.environ["WINBOX_QUIET"] = "3"
+        os.environ["WINBOX_QUIET"] = "8"      # longer than a window takes to appear while all tests run at once
         self.addCleanup(os.environ.pop, "WINBOX_QUIET")
         b = self.box()
         self.cmd(b, "start notepad")
-        time.sleep(20)
-        self.assertTrue(b.running)
+        seen, end = [], time.time() + 25
+        while time.time() < end and b.running:
+            n = (b.dir / "windows").read_text().strip() if (b.dir / "windows").exists() else "-"
+            if not seen or seen[-1][1] != n: seen.append((round(end - time.time(), 1), n))
+            time.sleep(.2)
+        self.assertTrue(b.running, f"closed with {end - time.time():.1f} s to go; windows: {seen}\n" + "\n".join(l for l in b.log.read_text(errors="replace").splitlines() if "pressure-vessel" not in l)[-1500:])
         # and the late-move filter is in place in it
         maps = [f.read_text() for f in Path("/proc").glob("[0-9]*/maps") if self.of(f, b, "notepad")]
         self.assertTrue(maps and any("steady.so" in m for m in maps))
