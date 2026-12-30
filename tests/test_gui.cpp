@@ -98,10 +98,60 @@ static void test(Manager &m) {
     m.stop();
     CHECK(wait(30, idle("office")));
     CHECK(!Box("office").running() && !gtk_widget_get_visible(m.stop_btn));
-    write_file(Box("office").log, "winbox: @1798594000 started setup.exe\n0154:err:module:import_dll Library needed.dll (which is needed by L\"X:\\\\setup.exe\") not found\n"
+    // the open page follows the log by itself, and leaves alone what is marked in it
+    auto shown = [&] {
+        GtkTextBuffer *t = gtk_text_view_get_buffer(GTK_TEXT_VIEW(m.details));
+        GtkTextIter i, j;
+        gtk_text_buffer_get_bounds(t, &i, &j);
+        gchar *c = gtk_text_buffer_get_text(t, &i, &j, TRUE);
+        string s = c; g_free(c);
+        return s;
+    };
+    gtk_stack_set_visible_child_name(GTK_STACK(m.tabs), "problems");
+    string lines;
+    for (int i = 0; i < 80; i++) lines += "line " + std::to_string(i) + " \u00e4\n";
+    write_file(Box("office").log, "winbox: @1798594000 started a.exe\n" + lines);
+    CHECK(wait(15, [&] { return shown().find("line 79") != string::npos; }));
+    {
+        GtkTextBuffer *t = gtk_text_view_get_buffer(GTK_TEXT_VIEW(m.details));
+        GtkAdjustment *v = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(m.details));
+        GtkTextIter i, j;
+        gtk_text_buffer_get_start_iter(t, &i);
+        CHECK(gtk_text_iter_forward_search(&i, "line 40", GTK_TEXT_SEARCH_TEXT_ONLY, &i, &j, nullptr));
+        gtk_text_buffer_select_range(t, &i, &j);
+        wait(0.5);
+        gtk_adjustment_set_value(v, 300);
+        wait(0.5);
+        write_file(Box("office").log, "winbox: @1798594000 started a.exe\n" + lines + "line 80\nwinbox: @1798594001 ended 0 a.exe\n");
+        CHECK(wait(15, [&] { return shown().find("line 80") != string::npos; }));
+        CHECK(shown() == m.details_text && shown().find("a.exe ended normally") != string::npos);
+        wait(0.5);
+        if (std::abs(gtk_adjustment_get_value(v) - 300) >= 60) std::cerr << "moved to " << gtk_adjustment_get_value(v) << std::endl, failed = true;
+        CHECK(gtk_text_buffer_get_selection_bounds(t, &i, &j));
+        gchar *c = gtk_text_buffer_get_text(t, &i, &j, TRUE);
+        CHECK(c == string("line 40"));
+        g_free(c);
+        gtk_adjustment_set_value(v, gtk_adjustment_get_upper(v));
+        wait(0.5);
+        write_file(Box("office").log, "winbox: @1798594000 started a.exe\n" + lines + "line 80\nwinbox: @1798594001 ended 0 a.exe\n" + lines + "the end\n");
+        CHECK(wait(15, [&] { return shown().find("the end") != string::npos; }));
+        wait(1);
+        if (gtk_adjustment_get_value(v) + gtk_adjustment_get_page_size(v) < gtk_adjustment_get_upper(v) - 30)
+            std::cerr << "at " << gtk_adjustment_get_value(v) << " of " << gtk_adjustment_get_upper(v) << ", page " << gtk_adjustment_get_page_size(v) << std::endl, failed = true;
+    }
+    int before, after, high;
+    gtk_window_get_size(GTK_WINDOW(m.win), &before, &high);
+    write_file(Box("office").log, "winbox: @1798594000 started setup.exe\n" + string(3000, 'x') + "\n" + string(300, 'y') + " several words " + string(300, 'z') + "\n0154:err:module:import_dll Library needed.dll (which is needed by L\"X:\\\\setup.exe\") not found\n"
                "0154:err:module:loader_init Importing dlls for L\"X:\\\\setup.exe\" failed, status c0000135\nwinbox: @1798594001 ended 53 setup.exe\n");
     gtk_stack_set_visible_child_name(GTK_STACK(m.tabs), "problems");
     CHECK(wait(15, [&] { return string(gtk_label_get_text(GTK_LABEL(m.causes))).find("setup.exe could not start: the file needed.dll is missing") != string::npos; }));
+    wait(0.5);
+    gtk_window_get_size(GTK_WINDOW(m.win), &after, &high);
+    CHECK(after == before);         // long lines must not make the window wider
+    set_text(m.causes, "The program's own log says: " + string(400, 'w'));
+    wait(0.5);
+    gtk_window_get_size(GTK_WINDOW(m.win), &after, &high);
+    CHECK(after == before);
     shot("problems2");
     gtk_stack_set_visible_child_name(GTK_STACK(m.tabs), "apps");
 

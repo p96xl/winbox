@@ -25,7 +25,7 @@ static W label(const string &text, bool dim = false, int wrap_at = 0) {
     W l = gtk_label_new(text.c_str());
     gtk_label_set_xalign(GTK_LABEL(l), 0);
     if (dim) style(l, "dim-label");
-    if (wrap_at) { gtk_label_set_line_wrap(GTK_LABEL(l), TRUE); gtk_label_set_max_width_chars(GTK_LABEL(l), wrap_at); }
+    if (wrap_at) { gtk_label_set_line_wrap(GTK_LABEL(l), TRUE); gtk_label_set_line_wrap_mode(GTK_LABEL(l), PANGO_WRAP_WORD_CHAR); gtk_label_set_max_width_chars(GTK_LABEL(l), wrap_at); }
     return l;
 }
 static void set_text(W l, const string &s) { gtk_label_set_text(GTK_LABEL(l), s.c_str()); }
@@ -235,7 +235,7 @@ static string progress(const string &line) {
 struct Manager {
     W win, pages, add_btn, new_btn, setup_text, setup_btn, setup_bar, list, heading, sub, stop_btn, undo_item, note, note_text, tabs, causes, details, copy_btn, save_btn, apps, net, files, wine, sound, web, linger;
     std::optional<Box> box;                 // the one shown
-    string report_text;
+    string report_text, details_text;
     string waiting;                         // program to open once Winbox is set up
     string state;                           // what the window shows now, to change it only when needed
     bool filling = false, assume_yes = false;       // assume_yes: for the test
@@ -274,7 +274,7 @@ struct Manager {
         g_signal_connect(win, "drag-data-received", G_CALLBACK(dropped), this);
         gtk_widget_show_all(win);
         refresh();
-        guint timer = g_timeout_add_seconds(2, [](gpointer me) -> gboolean { ((Manager *)me)->refresh(); return G_SOURCE_CONTINUE; }, this);
+        guint timer = g_timeout_add_seconds(2, [](gpointer me) -> gboolean { ((Manager *)me)->refresh(); ((Manager *)me)->follow_problems(); return G_SOURCE_CONTINUE; }, this);
         on(win, "destroy", [timer] { g_source_remove(timer); });
     }
 
@@ -572,23 +572,79 @@ struct Manager {
         std::thread([pid = start({"xdg-open", box->shared}, o)] { finish(pid); }).detach();
     } catch (const std::exception &e) { tell(e.what(), true); }
 
+    // The page keeps itself up to date while it is open.
+    string looked_at;           // box, whether it ran, and its log as they were at the last look
+    bool looking = false;
+    double look_again = 0;
+    double stay_at_end = 0;
+
+    static string log_state(const Box &b) {
+        std::error_code e, f;
+        auto size = fs::file_size(b.log, e);
+        auto t = fs::last_write_time(b.log, f);
+        return b.name + (b.running() ? "+" : "-") + (e ? "" : std::to_string(size)) + "/" + (f ? "" : std::to_string(t.time_since_epoch().count()));
+    }
+
+    void follow_problems() {
+        if (!box || !at_problems() || looking || now() < look_again || string(page()) != "main") return;
+        // Programs write logs of their own too, so while they run look at those even if ours hasn't changed.
+        if (box->running() || log_state(*box) != looked_at) find_problems(false);
+    }
+
+    // Change only the lines that are different, so that the place one is reading and any marked text stay. At the end, stay at the end.
+    void show_details(const string &want) {
+        if (want == details_text) return;
+        GtkTextBuffer *t = gtk_text_view_get_buffer(GTK_TEXT_VIEW(details));
+        GtkAdjustment *v = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(details));
+        const double at = gtk_adjustment_get_value(v);
+        const bool end = at > 0 && at + gtk_adjustment_get_page_size(v) >= gtk_adjustment_get_upper(v) - 4;
+        auto change = [t](const string &old, const string &want, size_t skip) {      // skip: characters before old
+            size_t a = 0, z = 0, most = std::min(old.size(), want.size());
+            while (a < most && old[a] == want[a]) a++;
+            a = a ? old.rfind('\n', a - 1) + 1 : 0;       // whole lines; npos + 1 is 0
+            while (z < most - a && old[old.size() - 1 - z] == want[want.size() - 1 - z]) z++;
+            while (z && z < old.size() && old[old.size() - z - 1] != '\n') z--;
+            GtkTextIter i, j;
+            gtk_text_buffer_get_iter_at_offset(t, &i, skip + g_utf8_strlen(old.c_str(), a));
+            gtk_text_buffer_get_iter_at_offset(t, &j, skip + g_utf8_strlen(old.c_str(), old.size() - z));
+            gtk_text_buffer_delete(t, &i, &j);
+            gtk_text_buffer_insert(t, &i, want.data() + a, want.size() - z - a);
+        };
+        // The overview and the log below it both grow; what is between the new lines must not be touched.
+        auto log_at = [](const string &s) { return std::min(s.find("TECHNICAL LOG\n"), s.size()); };
+        const size_t x = log_at(details_text), y = log_at(want);
+        change(details_text.substr(x), want.substr(y), g_utf8_strlen(details_text.c_str(), x));
+        change(details_text.substr(0, x), want.substr(0, y), 0);
+        details_text = want;
+        if (!end) return;
+        // The height of new lines is known only a little later; go along until then.
+        stay_at_end = now() + 1;
+        gtk_adjustment_set_value(v, gtk_adjustment_get_upper(v));
+    }
+
     // Reading the logs may take a second, so not in the main loop.
-    void find_problems() {
+    void find_problems(bool say = true) {
         if (!box) return;
         Box b = *box;
-        set_text(causes, "Looking...");
+        if (say) set_text(causes, "Looking...");
+        looking = true;
+        looked_at = log_state(b);
         std::thread([=, this] {
+            const double began = now();
             Report r;
             string all;
             try { r = report(b); all = r.text(b); } catch (const std::exception &e) { r.causes = {e.what()}; }
+            const double took = now() - began;
             later([=, this] {
-                if (!showing(b)) return;
+                looking = false;
+                look_again = now() + 10 * took;       // big logs: less often, so that this never takes much of the processor
+                if (!showing(b)) { look_again = 0; looked_at.clear(); return; }
                 string s;
                 for (auto &c : r.causes) s += (s.empty() ? "" : "\n\n") + (r.causes.size() > 1 ? "\u2022 " : string()) + c;
                 if (s.empty()) s = !r.ran ? "Nothing has run in this sandbox yet." : "Winbox found no known problem since this sandbox last started. If a program did fail, the details below may say why.";
-                set_text(causes, utf8(s));
+                if (utf8(s) != gtk_label_get_text(GTK_LABEL(causes))) set_text(causes, utf8(s));
                 report_text = utf8(all);
-                gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(details)), utf8(r.details).c_str(), -1);
+                show_details(utf8(r.details));
                 for (W w : {copy_btn, save_btn}) gtk_widget_set_sensitive(w, r.ran);
             });
         }).detach();
@@ -600,12 +656,15 @@ struct Manager {
         details = gtk_text_view_new();
         gtk_text_view_set_editable(GTK_TEXT_VIEW(details), FALSE);
         gtk_text_view_set_monospace(GTK_TEXT_VIEW(details), TRUE);
+        gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(details), GTK_WRAP_WORD_CHAR);       // or a long line makes the window wider
         for (auto f : {gtk_text_view_set_left_margin, gtk_text_view_set_top_margin}) f(GTK_TEXT_VIEW(details), 8);
         W frame = gtk_frame_new(nullptr);
         gtk_container_add(GTK_CONTAINER(frame), scrolled(details));
+        GtkAdjustment *bar = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(details));
+        g_signal_connect_data(bar, "changed", G_CALLBACK(+[](GtkAdjustment *v, gpointer me) { if (now() < ((Manager *)me)->stay_at_end) gtk_adjustment_set_value(v, gtk_adjustment_get_upper(v)); }), this, nullptr, GConnectFlags(0));
         copy_btn = button("Copy report", [this] { gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), report_text.c_str(), -1); tell("Copied. Look it over before you share it: logs can hold file names."); });
         save_btn = button("Save report...", [this] { save_report(); });
-        W row = stack_of(false, 8, {button("Check again", [this] { find_problems(); }), copy_btn, save_btn});
+        W row = stack_of(false, 8, {copy_btn, save_btn});
         W v = stack_of(true, 12, {causes, row});
         gtk_box_pack_start(GTK_BOX(v), frame, TRUE, TRUE, 0);
         gtk_widget_set_margin_top(v, 6);
