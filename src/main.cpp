@@ -13,6 +13,7 @@ static const char *USAGE = R"(Run Windows programs in sandboxes.
   winbox exec [--no-wait] BOX COMMAND [ARGUMENTS]     run something already inside, such as regedit, winecfg or C:\...
   winbox config BOX [NAME=VALUE]  show or change settings: network=off files=folders sound=no env.NAME=value
   winbox log BOX                  why did a program fail? A report to read or share
+  winbox add BOX PART             add a part of Microsoft's that a program needs: vc2022, dotnet8...
   winbox stop BOX                 force-close everything in a sandbox
   winbox snapshot BOX             save a copy to go back to
   winbox undo BOX                 go back to the last snapshot
@@ -80,7 +81,7 @@ static int go(Args a) {
     if (cmd == "_count") { std::cout << count_windows(atoi(take(a).c_str())) << "\n"; return 0; }
     if (cmd == "_check-url") { string h = browser::check_url(take(a)); std::cout << h; return h.empty(); }
     if (cmd == "_check-scheme") { browser::check_scheme(take(a)); return 0; }
-    static const char *known[] = {"new", "run", "exec", "log", "start", "config", "stop", "snapshot", "undo", "delete", "_supervise", "_command"};
+    static const char *known[] = {"new", "run", "exec", "log", "add", "start", "config", "stop", "snapshot", "undo", "delete", "_supervise", "_command"};
     if (std::none_of(std::begin(known), std::end(known), [&](auto k) { return cmd == k; })) throw Usage();
     bool folder = cmd == "run" && flag(a, "--with-folder"), quick = cmd == "exec" && flag(a, "--no-wait");
     Box b(take(a));
@@ -99,6 +100,7 @@ static int go(Args a) {
     if (cmd == "_supervise") return b.supervise();
     if (cmd == "_command") { for (auto &x : command(b, take(a))) std::cout << x << '\0'; return 0; }
     if (cmd == "log") { std::cout << report(b).text(b); return 0; }
+    if (cmd == "add") { string part = take(a); parts::add(b, part); std::cout << parts::title(part) << " is in " << b.name << "\n"; return 0; }
     if (cmd == "run") { string f = b.add_program(take(a), folder); return b.launch(f, a, true); }
     if (cmd == "exec") {
         if (a.empty()) throw Error("Say what to run, for example: winbox exec " + b.name + " regedit");

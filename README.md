@@ -45,6 +45,9 @@ Winbox and keeps your sandboxes.
 - Installed programs show up in your **app menu** and in Winbox.
 - If a program **fails or doesn't install**, open Winbox, choose its sandbox and look under **Problems**: the reason in plain words if Winbox
   knows it, what the program's own logs say, and a report you can copy or save. Winbox also shows a notification when it knows why a program stopped.
+- If a program needs **Microsoft Visual C++ or .NET**, Winbox says so under **Problems** and adds it with one click, straight from Microsoft.
+  You can also add them from the sandbox's menu. (The older .NET Framework can't be added; Proton has its own replacement for that.)
+- **C: drive** in Winbox opens the sandbox's Windows folders (Program Files, users, Windows...) in your file manager.
 - Open **Winbox** to change settings, save a copy and go back to it, remove programs or delete a sandbox.
 
 ## Autodesk Fusion
@@ -91,6 +94,7 @@ Not every Windows program works. Winbox is new and has been used mostly on X11; 
 | `winbox snapshot BOX` / `winbox undo BOX` | save a copy / go back to it |
 | `winbox stop BOX` | force-close a frozen program |
 | `winbox exec BOX regedit` | run something already inside (`winecfg`, `C:\...`) |
+| `winbox add BOX dotnet8` | add a part of Microsoft's: `vc2022`, `vc2013`, `vc2012`, `vc2010`, `dotnet8`, `dotnet10`... |
 | `winbox delete BOX` | delete it; files in its shared folder are kept |
 | `winbox setup` | get the newest Proton. Existing sandboxes keep the version they were made with |
 

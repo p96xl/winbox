@@ -47,7 +47,7 @@ static void test(Manager &m) {
     {   // causes in plain words
         Args p = problems("0154:err:module:import_dll Library MSVCP140.dll (which is needed by L\"C:\\\\a\\\\app.exe\") not found\n"
                           "0154:err:module:loader_init Importing dlls for L\"C:\\\\a\\\\app.exe\" failed, status c0000135\n");
-        CHECK(p.size() == 1 && p[0].find("app.exe could not start: the file MSVCP140.dll") == 0 && p[0].find("Visual C++") != string::npos);
+        CHECK(p.size() == 1 && p[0].find("app.exe needs Microsoft Visual C++ 2015-2022, which isn't in this sandbox yet") == 0);
         p = problems("Unhandled exception: page fault on write access\nBacktrace:\n=>0 0x006ffffd58101b in badprog (+0x101b) (0x000000014ffef0)\n");
         CHECK(p.size() == 1 && p[0].find("badprog") != string::npos);
         CHECK(problems("winbox: @1 ended 67 a.msi\n").size() == 1 && problems("winbox: @1 ended 67 a.exe\nwinbox: @1 ended 0 a.msi\n").empty());
@@ -139,6 +139,21 @@ static void test(Manager &m) {
         if (gtk_adjustment_get_value(v) + gtk_adjustment_get_page_size(v) < gtk_adjustment_get_upper(v) - 30)
             std::cerr << "at " << gtk_adjustment_get_value(v) << " of " << gtk_adjustment_get_upper(v) << ", page " << gtk_adjustment_get_page_size(v) << std::endl, failed = true;
     }
+    // a missing part of Microsoft's: offered with a button, which goes away once it is there
+    CHECK(!gtk_widget_get_visible(m.add_parts));
+    int wide, wide2, tall;
+    gtk_window_get_size(GTK_WINDOW(m.win), &wide, &tall);
+    write_file(Box("office").log, "winbox: @1798594000 started a.exe\nhttps://aka.ms/dotnet-core-applaunch?missing_runtime=true&arch=x64&apphost_version=8.0.15\nimport_dll Library MFC140U.dll (which is needed by L\"X:\\\\b.exe\") not found\nImporting dlls for L\"X:\\\\b.exe\" failed\n");
+    CHECK(wait(15, [&] { return gtk_widget_get_visible(m.add_parts); }));
+    CHECK(gtk_button_get_label(GTK_BUTTON(m.add_parts)) == string("Add .NET 8 and Visual C++ 2015-2022"));
+    gtk_window_get_size(GTK_WINDOW(m.win), &wide2, &tall);
+    CHECK(wide == wide2);
+    shot("parts");
+    const fs::path disk = Box("office").home / "prefix/pfx/drive_c";
+    fs::create_directories(disk / "Program Files/dotnet/shared/Microsoft.WindowsDesktop.App/8.0.1");
+    for (auto d : {"system32", "syswow64"}) { fs::create_directories(disk / "windows" / d); write_file(disk / "windows" / d / "mfc140.dll", ""); }
+    write_file(Box("office").log, read_file(Box("office").log) + "x\n");
+    CHECK(wait(15, [&] { return !gtk_widget_get_visible(m.add_parts); }));
     int before, after, high;
     gtk_window_get_size(GTK_WINDOW(m.win), &before, &high);
     write_file(Box("office").log, "winbox: @1798594000 started setup.exe\n" + string(3000, 'x') + "\n" + string(300, 'y') + " several words " + string(300, 'z') + "\n0154:err:module:import_dll Library needed.dll (which is needed by L\"X:\\\\setup.exe\") not found\n"
@@ -152,6 +167,12 @@ static void test(Manager &m) {
     wait(0.5);
     gtk_window_get_size(GTK_WINDOW(m.win), &after, &high);
     CHECK(after == before);
+    for (int w : {1200, 880, 1100, before}) {      // wider and narrower again, at once
+        gtk_window_resize(GTK_WINDOW(m.win), w, high);
+        wait(0.4);
+        gtk_window_get_size(GTK_WINDOW(m.win), &after, &high);
+        CHECK(after == w);
+    }
     shot("problems2");
     gtk_stack_set_visible_child_name(GTK_STACK(m.tabs), "apps");
 

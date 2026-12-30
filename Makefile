@@ -2,7 +2,7 @@
 CXXFLAGS ?= -O2 -Wall -Wextra -Wno-missing-field-initializers
 CXX20 = $(CXX) -std=c++20 $(CXXFLAGS)
 PKG = pkg-config
-CORE = $(addprefix build/,core.o sandbox.o menu.o browser.o report.o)
+CORE = $(addprefix build/,core.o sandbox.o menu.o browser.o report.o parts.o)
 HEADERS = $(wildcard src/*.hpp)
 
 all: winbox build/inside build/steady.so build/icon build/winbox-gui

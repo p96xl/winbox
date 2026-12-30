@@ -1,7 +1,7 @@
 """End-to-end checks using real Proton. Each test makes and deletes its own box."""
 import os, shutil, signal, subprocess, tempfile, time, unittest
 from pathlib import Path
-from box import RUNNERS, Box, Refused, winbox
+from box import ROOT, RUNNERS, Box, Refused, winbox
 
 class Boxes(unittest.TestCase):
     def box(self, **kw):
@@ -112,6 +112,26 @@ class Boxes(unittest.TestCase):
         self.assertNotIn(str(Path.home()), r)
         b.wait_closed(); self.cmd(b, "exit")
         self.assertTrue((b.dir / "last.1.log").exists())        # the log of the time before stays
+
+    def test_missing_microsoft_parts_can_be_added(self):
+        t = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, t)
+        # what .NET programs say when they don't find their .NET, and one with nonsense in it
+        (t / "app.bat").write_text("@echo off\r\necho https://aka.ms/dotnet-core-applaunch?missing_runtime=true^&arch=x64^&rid=win-x64^&apphost_version=8.0.15\r\n"
+                                   "echo https://aka.ms/dotnet-core-applaunch?arch=x64;calc^&apphost_version=../9.0\r\n:wait\r\nif not exist W:\\done goto wait\r\nexit 1\r\n")
+        b = self.box()
+        p = subprocess.Popen([ROOT / "winbox", "run", b.name, t / "app.bat"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); self.addCleanup(p.kill)
+        end = time.time() + 40
+        while "needs Microsoft .NET 8, which isn't in this sandbox yet" not in winbox("log", b.name):
+            self.assertLess(time.time(), end); time.sleep(0.5)
+        self.assertNotIn("NET 9", winbox("log", b.name).split("TECHNICAL")[0])
+        winbox("add", b.name, "vc2013")                       # while the program that needs it is still open
+        self.assertIsNone(p.poll())
+        self.assertTrue((b.home / "prefix/pfx/drive_c/windows/syswow64/mfc120.dll").exists())
+        self.assertNotIn("Install", winbox("list"))
+        (b.home / "prefix/pfx/drive_c/Program Files/dotnet/shared/Microsoft.WindowsDesktop.App/8.0.1").mkdir(parents=True)
+        self.assertIn(".NET 8, which is in this sandbox now", winbox("log", b.name))
+        for bad in ("dotnet3", "dotnet8/../x", "vc1999"):     # not offered by Microsoft any more, or not a part
+            self.assertNotEqual(subprocess.run([ROOT / "winbox", "add", b.name, bad], capture_output=True).returncode, 0, bad)
 
     def test_same_program_in_two_boxes_can_be_told_apart(self):
         def add(box):

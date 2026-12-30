@@ -42,13 +42,18 @@ static string clean(const string &text) {
 static string file_name(string p) { size_t i = p.find_last_of("\\/"); return i == string::npos ? p : p.substr(i + 1); }
 
 // Causes in plain words, the first one found first.
-Args problems(const string &log) {
+Args problems(const string &log, const Box *b, Args *parts) {
     Args out;
     std::smatch m;
     static const std::regex missing(R"re(import_dll Library (.+?) \(which is needed by L"(.+?)"\) not found)re"), fatal(R"re(Importing dlls for L"(.+?)" failed)re"),
         where(R"re(^=>0 .* in ([^ ]+) )re"), lacking(R"re(unimplemented function ([^ ,]+))re", std::regex::icase), driver(R"re(ZwLoadDriver failed to create driver L"(?:.*\\)?([^\\"]+)")re"),
         stopped(R"re(^winbox: @\d+ ended (-?\d+) (.+)$)re");
     auto add = [&](const string &s) { if (std::find(out.begin(), out.end(), s) == out.end()) out.push_back(s); };
+    auto lacks = [&](const string &who, const string &part) {
+        const bool now = b && parts::present(*b, part);
+        add(who + " needs " + parts::title(part) + (now ? ", which is in this sandbox now. Open the program again." : ", which isn't in this sandbox yet. Winbox can add it for you: see Problems in the Winbox window."));
+        if (!now && parts && std::find(parts->begin(), parts->end(), part) == parts->end()) parts->push_back(part);
+    };
     std::map<string, Args> wants;
     bool crashed = false;
     for (auto &l : lines_of(log)) {
@@ -57,11 +62,13 @@ Args problems(const string &log) {
         else if (std::regex_search(l, m, fatal)) {
             const string prog = file_name(m[1]);
             for (auto &dll : wants[prog]) {
+                if (string part = parts::for_dll(dll); !part.empty()) { lacks(prog, part); continue; }
                 bool runtime = std::regex_search(dll, std::regex("^(msvc|vcruntime|mfc|concrt|ucrt|atl)", std::regex::icase));
                 add(prog + " could not start: the file " + dll + " is missing. " + (runtime ? "It belongs to Microsoft's Visual C++ Redistributable. Install that in the same sandbox, then try again."
                                                                               : "If the program came in a folder or on a disc, open it again and tick \"Also copy the files that come with it\"."));
             }
         }
+        else if (string part = parts::for_address(l); !part.empty()) lacks("A program", part);
         else if (has(l, "Unhandled exception: ") || has(l, "wine: Unhandled ")) crashed = true;
         else if (crashed && std::regex_search(l, m, where)) { add("A program crashed. The error happened in " + string(m[1]) + "."); crashed = false; }
         else if (std::regex_search(l, m, lacking)) add("A program needs a part of Windows that Proton doesn't have yet (" + string(m[1]) + "). A newer Proton may help.");
@@ -170,7 +177,7 @@ Report report(const Box &b) {
         runs += when(t) + "  " + string(m[4]) + (ended ? code ? " ended with error code " + std::to_string(code) : " ended normally" : " started") + "\n";
         rest += "--- " + string(m[4]) + (ended ? " ended" : " started") + "\n";
     }
-    r.causes = problems(log);
+    r.causes = problems(log, &b, &r.parts);
     std::error_code e;
     if (auto s = fs::space(b.dir, e); !e && s.available < (1ULL << 30)) r.causes.insert(r.causes.begin(), "The disk is almost full. Free some space, then try again.");
     if (bad_end && b.config()["network"].text == "off") r.causes.push_back("The network is off for this sandbox. If the program needs the internet, turn it on under Settings.");
@@ -179,7 +186,7 @@ Report report(const Box &b) {
     if (bad_end && !says.empty()) r.causes.push_back("The program's own log says: " + says);
     r.ran = !log.empty();
     string earlier;
-    for (int i = 1; i <= 3; i++) for (auto &p : problems(read_own(b.dir / ("last." + std::to_string(i) + ".log"), 8 << 20)))
+    for (int i = 1; i <= 3; i++) for (auto &p : problems(read_own(b.dir / ("last." + std::to_string(i) + ".log"), 8 << 20), &b))
         if (std::find(r.causes.begin(), r.causes.end(), p) == r.causes.end() && !has(earlier, p.c_str())) earlier += "- " + p + "\n";
     string &d = r.details;
     if (!runs.empty()) d += "PROGRAMS\n" + runs + "\n";

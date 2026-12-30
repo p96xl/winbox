@@ -74,15 +74,25 @@ bool is_program(const string &path);
 // Why did it fail? report.cpp
 struct Report {
     Args causes;        // in plain words
+    Args parts;         // of Microsoft's, that Winbox can add to solve it
     string details;
     bool ran = false;
     string text(const Box &b) const;
 };
 Report report(const Box &b);
-Args problems(const string &log);
+Args problems(const string &log, const Box *b = nullptr, Args *parts = nullptr);
 string without_secrets(string s);
 void write_json(const fs::path &p, const Json &v);
 string digest(const string &tool, const string &text);      // md5sum, sha1sum or sha256sum
+
+// parts.cpp: Microsoft's Visual C++ and .NET, added to a sandbox when a program needs them
+namespace parts {
+string title(const string &part);
+string for_dll(const string &dll);              // the part this file belongs to, or empty
+string for_address(const string &line);         // the .NET a program asks for in its error message, or empty
+bool present(const Box &b, const string &part);
+void add(const Box &b, const string &part);     // takes a while
+}
 
 // sandbox.cpp
 Args base_sandbox();

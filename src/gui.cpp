@@ -233,9 +233,10 @@ static string progress(const string &line) {
 }
 
 struct Manager {
-    W win, pages, add_btn, new_btn, setup_text, setup_btn, setup_bar, list, heading, sub, stop_btn, undo_item, note, note_text, tabs, causes, details, copy_btn, save_btn, apps, net, files, wine, sound, web, linger;
+    W win, pages, add_btn, new_btn, setup_text, setup_btn, setup_bar, list, heading, sub, stop_btn, undo_item, note, note_text, tabs, causes, add_parts, details, copy_btn, save_btn, apps, net, files, wine, sound, web, linger;
     std::optional<Box> box;                 // the one shown
     string report_text, details_text;
+    Args lacking;                           // parts the program shown under Problems needs
     string waiting;                         // program to open once Winbox is set up
     string state;                           // what the window shows now, to change it only when needed
     bool filling = false, assume_yes = false;       // assume_yes: for the test
@@ -312,11 +313,12 @@ struct Manager {
         heading = label("");
         sub = label("", true);
         stop_btn = button("Close all programs", [this] { stop(); });
-        W folder = button("Shared folder", [this] { open_folder(); }), menu = menu_button();
+        W folder = button("Shared folder", [this] { open_folder(); }), drive = button("C: drive", [this] { open_drive(); }), menu = menu_button();
+        gtk_widget_set_tooltip_text(drive, "Look at the Windows folders in this sandbox: Program Files, users...");
         gtk_widget_set_tooltip_text(folder, "This sandbox's own folder in your home folder. Programs see it as drive W:");
         W top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
         gtk_box_pack_start(GTK_BOX(top), stack_of(true, 2, {heading, sub}), TRUE, TRUE, 0);
-        for (W w : {menu, folder, stop_btn}) { gtk_widget_set_valign(w, GTK_ALIGN_CENTER); gtk_box_pack_end(GTK_BOX(top), w, FALSE, FALSE, 0); }
+        for (W w : {menu, drive, folder, stop_btn}) { gtk_widget_set_valign(w, GTK_ALIGN_CENTER); gtk_box_pack_end(GTK_BOX(top), w, FALSE, FALSE, 0); }
 
         note = gtk_info_bar_new();
         gtk_widget_set_no_show_all(note, TRUE);
@@ -381,6 +383,15 @@ struct Manager {
         auto line = [&] { gtk_menu_shell_append(GTK_MENU_SHELL(m), gtk_separator_menu_item_new()); };
         for (auto [text, cmd] : {std::pair{"Remove programs", "uninstaller"}, {"Control Panel", "control"}, {"Task Manager", "taskmgr"}, {"Registry Editor", "regedit"}, {"Wine settings", "winecfg"}})
             item(text, [=, this] { launch("", cmd); });
+        line();
+        W more = gtk_menu_new(), i = gtk_menu_item_new_with_label("Add a part some programs need");
+        for (string part : {"vc2022", "vc2013", "vc2012", "vc2010", "dotnet10", "dotnet8", "dotnet6"}) {
+            W p = gtk_menu_item_new_with_label(parts::title(part).c_str());
+            on(p, "activate", [=, this] { add_part({part}); });
+            gtk_menu_shell_append(GTK_MENU_SHELL(more), p);
+        }
+        gtk_menu_item_set_submenu(GTK_MENU_ITEM(i), more);
+        gtk_menu_shell_append(GTK_MENU_SHELL(m), i);
         line();
         item("Save a copy to go back to", [this] { snapshot(); });
         undo_item = item("Go back to the saved copy...", [this] { undo(); });
@@ -565,11 +576,25 @@ struct Manager {
         if (ask("Delete " + b.name + "?", "Its programs, their settings and its saved copies are deleted for good.\nFiles in " + b.shared.string() + " are kept.", "Delete"))
             background("Deleting...", [=] { b.stop(); b.remove(); });
     }
-    void open_folder() try {
-        fs::create_directories(box->shared);
+    void add_part(const Args &which) {
+        if (which.empty()) return;
+        Box b = *box;
+        string names;
+        for (auto &p : which) names += (names.empty() ? "" : " and ") + parts::title(p);
+        gtk_widget_hide(add_parts);
+        looked_at.clear();
+        background("Adding " + names + ". This can take a few minutes...", [=] { for (auto &p : which) parts::add(b, p); }, names + (which.size() > 1 ? " are" : " is") + " in this sandbox now. Open your program again.");
+    }
+    void open_drive() {
+        auto c = menu::host_path(*box, "C:\\");
+        if (!c || !there(*c)) return tell("This sandbox gets its C: drive when the first program runs in it.");
+        open_in_files(*c);
+    }
+    void open_folder() try { fs::create_directories(box->shared); open_in_files(box->shared); } catch (const std::exception &e) { tell(e.what(), true); }
+    void open_in_files(const fs::path &dir) try {
         Start o;
         o.own_session = true;
-        std::thread([pid = start({"xdg-open", box->shared}, o)] { finish(pid); }).detach();
+        std::thread([pid = start({"xdg-open", dir}, o)] { finish(pid); }).detach();
     } catch (const std::exception &e) { tell(e.what(), true); }
 
     // The page keeps itself up to date while it is open.
@@ -640,10 +665,21 @@ struct Manager {
                 look_again = now() + 10 * took;       // big logs: less often, so that this never takes much of the processor
                 if (!showing(b)) { look_again = 0; looked_at.clear(); return; }
                 string s;
-                for (auto &c : r.causes) s += (s.empty() ? "" : "\n\n") + (r.causes.size() > 1 ? "\u2022 " : string()) + c;
+                for (auto c : r.causes) {
+                    if (size_t i = c.find(": see Problems in the Winbox window."); i != string::npos) c = c.substr(0, i) + ".";      // we are there
+                    s += (s.empty() ? "" : "\n\n") + (r.causes.size() > 1 ? "\u2022 " : string()) + c;
+                }
                 if (s.empty()) s = !r.ran ? "Nothing has run in this sandbox yet." : "Winbox found no known problem since this sandbox last started. If a program did fail, the details below may say why.";
                 if (utf8(s) != gtk_label_get_text(GTK_LABEL(causes))) set_text(causes, utf8(s));
                 report_text = utf8(all);
+                lacking = r.parts;
+                string names;
+                for (auto &p : lacking) names += (names.empty() ? "" : " and ") + parts::title(p);
+                for (size_t i; (i = names.find("Microsoft ")) != string::npos; ) names.erase(i, 10);
+                gtk_button_set_label(GTK_BUTTON(add_parts), ("Add " + names).c_str());
+                gtk_label_set_ellipsize(GTK_LABEL(gtk_bin_get_child(GTK_BIN(add_parts))), PANGO_ELLIPSIZE_END);     // must not make the window wider
+                gtk_widget_set_tooltip_text(add_parts, ("Add " + names).c_str());
+                gtk_widget_set_visible(add_parts, !lacking.empty() && !busy.count(b.name));
                 show_details(utf8(r.details));
                 for (W w : {copy_btn, save_btn}) gtk_widget_set_sensitive(w, r.ran);
             });
@@ -659,12 +695,17 @@ struct Manager {
         gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(details), GTK_WRAP_WORD_CHAR);       // or a long line makes the window wider
         for (auto f : {gtk_text_view_set_left_margin, gtk_text_view_set_top_margin}) f(GTK_TEXT_VIEW(details), 8);
         W frame = gtk_frame_new(nullptr);
-        gtk_container_add(GTK_CONTAINER(frame), scrolled(details));
+        W pane = scrolled(details);
+        // Without this the text asks for the width it has right now, and the window can only be made smaller in tiny steps.
+        gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(pane), GTK_POLICY_EXTERNAL, GTK_POLICY_AUTOMATIC);
+        gtk_container_add(GTK_CONTAINER(frame), pane);
         GtkAdjustment *bar = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(details));
         g_signal_connect_data(bar, "changed", G_CALLBACK(+[](GtkAdjustment *v, gpointer me) { if (now() < ((Manager *)me)->stay_at_end) gtk_adjustment_set_value(v, gtk_adjustment_get_upper(v)); }), this, nullptr, GConnectFlags(0));
         copy_btn = button("Copy report", [this] { gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), report_text.c_str(), -1); tell("Copied. Look it over before you share it: logs can hold file names."); });
         save_btn = button("Save report...", [this] { save_report(); });
-        W row = stack_of(false, 8, {copy_btn, save_btn});
+        add_parts = button("Add", [this] { add_part(lacking); }, "suggested-action");
+        gtk_widget_set_no_show_all(add_parts, TRUE);
+        W row = stack_of(false, 8, {add_parts, copy_btn, save_btn});
         W v = stack_of(true, 12, {causes, row});
         gtk_box_pack_start(GTK_BOX(v), frame, TRUE, TRUE, 0);
         gtk_widget_set_margin_top(v, 6);
