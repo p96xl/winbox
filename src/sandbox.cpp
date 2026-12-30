@@ -136,6 +136,7 @@ Args command(const Box &box, const fs::path &tmp, bool setup) {
         {"STEAM_COMPAT_DATA_PATH", H + "/prefix"}, {"STEAM_COMPAT_CLIENT_INSTALL_PATH", H + "/.steam"}, {"STEAM_COMPAT_APP_ID", "0"},
         {"SteamAppId", "default"}, {"SteamGameId", "default"}, {"UMU_ID", "umu-default"}, {"STEAM_COMPAT_INSTALL_PATH", H},
         {"PROTONFIXES_DISABLE", "1"}, {"PROTON_CRASH_REPORT_DIR", "/tmp/crashes"}, {"PRESSURE_VESSEL_VARIABLE_DIR", "/tmp/pv"},
+        {"WINEDEBUG", "fixme-all,err+all"},    // Proton hides all errors otherwise, see report.cpp
         {"MESA_VK_WSI_PRESENT_MODE", "immediate"}};     // without this, 3D panels inside a window show the previous frame (see UPSTREAM.md)
     std::smatch m;
     if (string d = env_or("DISPLAY"); std::regex_match(d, m, std::regex("(?:unix)?:(\\d+)(?:\\.\\d+)?"))) {

@@ -3,6 +3,7 @@
 #include <iostream>
 #include <mutex>
 #include <regex>
+#include <set>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -356,7 +357,10 @@ int Box::connect(const Status &status) const {
     if (int s = dial(); s >= 0) return s;
     if (status) status("starting");
     { Lock hold = stopped(30); fs::remove(run / "agent.sock"); }
-    int out = open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    // The last few logs stay: people often look only after trying again.
+    std::error_code e;
+    for (int i = 3; i > 0; i--) fs::rename(i > 1 ? dir / ("last." + std::to_string(i - 1) + ".log") : log, dir / ("last." + std::to_string(i) + ".log"), e);
+    int out = open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0644);
     Start o;
     o.out = o.err = out;
     o.own_session = true;
@@ -459,6 +463,36 @@ static string waiting_for_restart(const fs::path &home) {
     return out;
 }
 
+// Many programs just vanish when they fail. Say so, if the log tells why.
+static void tell_if_failed(const Box &b, size_t &seen) {
+    std::error_code e;
+    if (fs::file_size(b.log, e) <= seen || e) return;
+    std::ifstream in(b.log, std::ios::binary);
+    in.seekg(seen);
+    const string part{std::istreambuf_iterator<char>(in), {}};
+    static const std::regex ended("(?:^|\n)winbox: @\\d+ ended (-?\\d+) ([^\n]+)\n");
+    bool any = false, bad = false;
+    std::set<string> names;
+    for (std::sregex_iterator i(part.begin(), part.end(), ended), end; i != end; ++i) { any = true; if ((*i)[1] != "0") { bad = true; names.insert((*i)[2]); } }
+    if (!any) return;
+    seen += part.size();
+    if (Args why = bad ? problems(part) : Args{}; !why.empty())
+        finish(start({"notify-send", "-a", "Winbox", "-i", "dialog-warning", (names.size() == 1 ? *names.begin() : string("A program")) + " stopped", why[0] + "\nMore in Winbox: " + b.name + ", Problems."}), 5);
+}
+
+// A program that repeats an error for hours must not fill the disk.
+static void shorten(const fs::path &log) {
+    const size_t most = 32 << 20, keep = 4 << 20;
+    std::error_code e;
+    size_t size = fs::file_size(log, e);
+    if (e || size < most) return;
+    std::ifstream in(log, std::ios::binary);
+    in.seekg(size - keep);
+    const string end{std::istreambuf_iterator<char>(in), {}};
+    fs::resize_file(log, 0, e);
+    std::ofstream(log, std::ios::binary | std::ios::app) << "winbox: the log got too long, its beginning was removed\n" << end;
+}
+
 int Box::supervise() const {
     fs::remove(dir / "stopped");
     bool go_on = false;
@@ -499,10 +533,13 @@ int Box::supervise() const {
         pid_t watcher = start_watch();
         int fd = syscall(SYS_pidfd_open, p, 0), st;
         double quiet = now(), cpu = 0;
+        size_t told = 0;
         while (waitpid(p, &st, WNOHANG) == 0) {
             pollfd w{fd, POLLIN, 0};
             if (poll(&w, 1, 5000) != 0) continue;
             try { if (!temp) menu::sync(*this); browser::sync_links(*this); } catch (const std::exception &e) { std::cout << "winbox: " << e.what() << std::endl; }
+            try { tell_if_failed(*this, told); } catch (const std::exception &) {}
+            if (fs::file_size(log) >= (32 << 20)) { shorten(log); told = fs::file_size(log); }
             if (waitpid(watcher, nullptr, WNOHANG) != 0) watcher = start_watch();
             // Helpers and updaters often stay behind and would keep the box open for ever. Once there
             // has been no window, no launched program and hardly any work for a minute, close it.
@@ -519,6 +556,7 @@ int Box::supervise() const {
         code = code_of(st);
         kill(watcher, SIGTERM);
         finish(watcher);
+        try { tell_if_failed(*this, told); } catch (const std::exception &) {}
         // Setup wants to go on after a restart: keep its files and start again, unless the user closed the sandbox or it got nowhere last time.
         const string note = waiting_for_restart(home);
         go_on = !note.empty() && !told_to_stop && !there(dir / "stopped") && note != read_file(dir / "restarted");

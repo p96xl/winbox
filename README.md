@@ -43,6 +43,8 @@ Winbox and keeps your sandboxes.
   discs, copy them into one folder as `Disk1`, `Disk2` and so on.
 - If a setup wants to **restart Windows**, let it: Winbox closes the sandbox, opens it again and setup goes on.
 - Installed programs show up in your **app menu** and in Winbox.
+- If a program **fails or doesn't install**, open Winbox, choose its sandbox and look under **Problems**: the reason in plain words if Winbox
+  knows it, what the program's own logs say, and a report you can copy or save. Winbox also shows a notification when it knows why a program stopped.
 - Open **Winbox** to change settings, save a copy and go back to it, remove programs or delete a sandbox.
 
 ## Autodesk Fusion

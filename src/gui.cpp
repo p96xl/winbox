@@ -233,8 +233,9 @@ static string progress(const string &line) {
 }
 
 struct Manager {
-    W win, pages, add_btn, new_btn, setup_text, setup_btn, setup_bar, list, heading, sub, stop_btn, undo_item, note, note_text, apps, net, files, wine, sound, web, linger;
+    W win, pages, add_btn, new_btn, setup_text, setup_btn, setup_bar, list, heading, sub, stop_btn, undo_item, note, note_text, tabs, causes, details, copy_btn, save_btn, apps, net, files, wine, sound, web, linger;
     std::optional<Box> box;                 // the one shown
+    string report_text;
     string waiting;                         // program to open once Winbox is set up
     string state;                           // what the window shows now, to change it only when needed
     bool filling = false, assume_yes = false;       // assume_yes: for the test
@@ -327,11 +328,14 @@ struct Manager {
         gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(apps), GTK_SELECTION_NONE);
         gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(apps), 6);
         gtk_widget_set_valign(apps, GTK_ALIGN_START);
-        W tabs = gtk_stack_new(), sw = gtk_stack_switcher_new();
+        tabs = gtk_stack_new();
+        W sw = gtk_stack_switcher_new();
         gtk_stack_switcher_set_stack(GTK_STACK_SWITCHER(sw), GTK_STACK(tabs));
         gtk_widget_set_halign(sw, GTK_ALIGN_START);
         gtk_stack_add_titled(GTK_STACK(tabs), scrolled(apps), "apps", "Programs");
         gtk_stack_add_titled(GTK_STACK(tabs), settings_page(), "settings", "Settings");
+        gtk_stack_add_titled(GTK_STACK(tabs), problems_page(), "problems", "Problems");
+        on(tabs, "notify::visible-child", [this] { if (at_problems()) find_problems(); });
         W v = stack_of(true, 12, {top, note, sw});
         margin(v, 18);
         gtk_box_pack_start(GTK_BOX(v), tabs, TRUE, TRUE, 0);
@@ -380,7 +384,6 @@ struct Manager {
         line();
         item("Save a copy to go back to", [this] { snapshot(); });
         undo_item = item("Go back to the saved copy...", [this] { undo(); });
-        item("Show the log", [this] { show_log(); });
         line();
         item("Delete this sandbox...", [this] { remove(); });
         gtk_widget_show_all(m);
@@ -438,6 +441,7 @@ struct Manager {
         show(Box(rows[want]));      // not left to the signal: the list may have selected this row by itself already
     }
 
+    bool at_problems() { const char *n = gtk_stack_get_visible_child_name(GTK_STACK(tabs)); return n && n == string("problems"); }
     bool showing(const Box &b) const { return box && box->name == b.name; }
 
     void show(const Box &b) try {
@@ -446,7 +450,7 @@ struct Manager {
         box.emplace(b);
         filling = true;
         set_title(heading, b.name);
-        if (changed) { set_text(sub, ""); gtk_widget_hide(note); count_size(b); }
+        if (changed) { set_text(sub, ""); gtk_widget_hide(note); count_size(b); if (at_problems()) find_problems(); }
         if (busy.count(b.name)) tell("Working...");
         gtk_widget_set_visible(stop_btn, run);
         gtk_widget_set_sensitive(undo_item, !last_copy(b).empty());
@@ -568,21 +572,56 @@ struct Manager {
         std::thread([pid = start({"xdg-open", box->shared}, o)] { finish(pid); }).detach();
     } catch (const std::exception &e) { tell(e.what(), true); }
 
-    void show_log() {
-        W d = gtk_dialog_new(), view = gtk_text_view_new(), s = gtk_scrolled_window_new(nullptr, nullptr);
-        gtk_window_set_title(GTK_WINDOW(d), ("Log of " + box->name).c_str());
-        gtk_window_set_transient_for(GTK_WINDOW(d), GTK_WINDOW(win));
-        gtk_window_set_default_size(GTK_WINDOW(d), 760, 460);
-        string text = read_file(box->log);
-        if (text.size() > 200000) text.erase(0, text.size() - 200000);
-        std::erase(text, '\0');
-        gtk_text_view_set_editable(GTK_TEXT_VIEW(view), FALSE);
-        gtk_text_view_set_monospace(GTK_TEXT_VIEW(view), TRUE);
-        margin(view, 8);
-        gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(view)), text.empty() ? "This sandbox has not run yet." : utf8(text).c_str(), -1);
-        gtk_container_add(GTK_CONTAINER(s), view);
-        gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(d))), s, TRUE, TRUE, 0);
-        gtk_widget_show_all(d);
+    // Reading the logs may take a second, so not in the main loop.
+    void find_problems() {
+        if (!box) return;
+        Box b = *box;
+        set_text(causes, "Looking...");
+        std::thread([=, this] {
+            Report r;
+            string all;
+            try { r = report(b); all = r.text(b); } catch (const std::exception &e) { r.causes = {e.what()}; }
+            later([=, this] {
+                if (!showing(b)) return;
+                string s;
+                for (auto &c : r.causes) s += (s.empty() ? "" : "\n\n") + (r.causes.size() > 1 ? "\u2022 " : string()) + c;
+                if (s.empty()) s = !r.ran ? "Nothing has run in this sandbox yet." : "Winbox found no known problem since this sandbox last started. If a program did fail, the details below may say why.";
+                set_text(causes, utf8(s));
+                report_text = utf8(all);
+                gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(details)), utf8(r.details).c_str(), -1);
+                for (W w : {copy_btn, save_btn}) gtk_widget_set_sensitive(w, r.ran);
+            });
+        }).detach();
+    }
+
+    W problems_page() {
+        causes = label("", false, 80);
+        gtk_label_set_selectable(GTK_LABEL(causes), TRUE);
+        details = gtk_text_view_new();
+        gtk_text_view_set_editable(GTK_TEXT_VIEW(details), FALSE);
+        gtk_text_view_set_monospace(GTK_TEXT_VIEW(details), TRUE);
+        for (auto f : {gtk_text_view_set_left_margin, gtk_text_view_set_top_margin}) f(GTK_TEXT_VIEW(details), 8);
+        W frame = gtk_frame_new(nullptr);
+        gtk_container_add(GTK_CONTAINER(frame), scrolled(details));
+        copy_btn = button("Copy report", [this] { gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), report_text.c_str(), -1); tell("Copied. Look it over before you share it: logs can hold file names."); });
+        save_btn = button("Save report...", [this] { save_report(); });
+        W row = stack_of(false, 8, {button("Check again", [this] { find_problems(); }), copy_btn, save_btn});
+        W v = stack_of(true, 12, {causes, row});
+        gtk_box_pack_start(GTK_BOX(v), frame, TRUE, TRUE, 0);
+        gtk_widget_set_margin_top(v, 6);
+        return v;
+    }
+
+    void save_report() {
+        W d = gtk_file_chooser_dialog_new("Save report", GTK_WINDOW(win), GTK_FILE_CHOOSER_ACTION_SAVE, "Cancel", GTK_RESPONSE_CANCEL, "Save", GTK_RESPONSE_ACCEPT, nullptr);
+        gtk_file_chooser_set_do_overwrite_confirmation(GTK_FILE_CHOOSER(d), TRUE);
+        gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(d), ("winbox-" + box->name + ".txt").c_str());
+        if (gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_ACCEPT) {
+            gchar *f = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(d));
+            try { write_file(f, report_text); tell("Saved. Look it over before you share it: logs can hold file names."); } catch (const std::exception &e) { tell(e.what(), true); }
+            g_free(f);
+        }
+        gtk_widget_destroy(d);
     }
 
     void new_box() {

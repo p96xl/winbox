@@ -44,6 +44,21 @@ static void test(Manager &m) {
         CHECK(folder_size(d / "disc") == 4);
         fs::remove_all(d);
     }
+    {   // causes in plain words
+        Args p = problems("0154:err:module:import_dll Library MSVCP140.dll (which is needed by L\"C:\\\\a\\\\app.exe\") not found\n"
+                          "0154:err:module:loader_init Importing dlls for L\"C:\\\\a\\\\app.exe\" failed, status c0000135\n");
+        CHECK(p.size() == 1 && p[0].find("app.exe could not start: the file MSVCP140.dll") == 0 && p[0].find("Visual C++") != string::npos);
+        p = problems("Unhandled exception: page fault on write access\nBacktrace:\n=>0 0x006ffffd58101b in badprog (+0x101b) (0x000000014ffef0)\n");
+        CHECK(p.size() == 1 && p[0].find("badprog") != string::npos);
+        CHECK(problems("winbox: @1 ended 67 a.msi\n").size() == 1 && problems("winbox: @1 ended 67 a.exe\nwinbox: @1 ended 0 a.msi\n").empty());
+        // there every time, and optional parts that are missing: no reason to worry anyone
+        CHECK(problems("00a4:err:ntoskrnl:ZwLoadDriver failed to create driver L\"\\\\Services\\\\winebth\": c0000142\n0154:err:module:import_dll Library x.dll (which is needed by L\"C:\\\\plugin.dll\") not found\n").empty());
+    }
+    {   // reports get shared
+        string s = without_secrets("to some.one@example.com access_token=abcdefghijkl123 http://x/?code=Zx81234567&a=1 \"refresh_token\":\"qwertyuiop12\" eyJhbGciOiJIUzI1NiJ9.abc.def error code 1603 " + (USER_HOME / "x").string());
+        for (auto bad : {"some.one", "abcdefghijkl", "Zx8123", "qwerty", "eyJ"}) CHECK(s.find(bad) == string::npos);
+        CHECK(s.find("error code 1603") != string::npos && s.find("~/x") != string::npos);
+    }
     auto idle = [&](const char *box) { return [&m, box] { return !m.busy.count(box); }; };
     wait(1);
     CHECK(m.page() == string("empty"));
@@ -75,9 +90,20 @@ static void test(Manager &m) {
     m.refresh();
     CHECK(gtk_widget_get_visible(m.stop_btn));
     shot("running");
+    gtk_stack_set_visible_child_name(GTK_STACK(m.tabs), "problems");
+    CHECK(wait(15, [&] { return m.report_text.find("notepad started") != string::npos; }));
+    CHECK(gtk_label_get_text(GTK_LABEL(m.causes)) == string("Winbox found no known problem since this sandbox last started. If a program did fail, the details below may say why."));
+    shot("problems");
+    gtk_stack_set_visible_child_name(GTK_STACK(m.tabs), "apps");
     m.stop();
     CHECK(wait(30, idle("office")));
     CHECK(!Box("office").running() && !gtk_widget_get_visible(m.stop_btn));
+    write_file(Box("office").log, "winbox: @1798594000 started setup.exe\n0154:err:module:import_dll Library needed.dll (which is needed by L\"X:\\\\setup.exe\") not found\n"
+               "0154:err:module:loader_init Importing dlls for L\"X:\\\\setup.exe\" failed, status c0000135\nwinbox: @1798594001 ended 53 setup.exe\n");
+    gtk_stack_set_visible_child_name(GTK_STACK(m.tabs), "problems");
+    CHECK(wait(15, [&] { return string(gtk_label_get_text(GTK_LABEL(m.causes))).find("setup.exe could not start: the file needed.dll is missing") != string::npos; }));
+    shot("problems2");
+    gtk_stack_set_visible_child_name(GTK_STACK(m.tabs), "apps");
 
     write_file(Box("office").home / "mark", "before");
     m.snapshot();

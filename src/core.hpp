@@ -70,6 +70,17 @@ bool needs_folder(const fs::path &program);
 long long folder_size(const fs::path &dir);
 bool is_common_folder(const fs::path &dir);
 bool is_program(const string &path);
+
+// Why did it fail? report.cpp
+struct Report {
+    Args causes;        // in plain words
+    string details;
+    bool ran = false;
+    string text(const Box &b) const;
+};
+Report report(const Box &b);
+Args problems(const string &log);
+string without_secrets(string s);
 void write_json(const fs::path &p, const Json &v);
 string digest(const string &tool, const string &text);      // md5sum, sha1sum or sha256sum
 

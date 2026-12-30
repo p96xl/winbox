@@ -97,6 +97,22 @@ class Boxes(unittest.TestCase):
         self.assertEqual([f.read_text().split() for f in b.shared.glob("times*.txt")], [["x"]] * 3)
         self.assertFalse((b.home / "incoming").exists())
 
+    def test_report_says_why_a_setup_failed(self):
+        t = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, t)
+        (t / "setup.bat").write_text("@echo off\r\necho Step 1 ok> %TEMP%\\app_install.log\r\necho ERROR: needs Windows 12>> %TEMP%\\app_install.log\r\nexit 3\r\n")
+        secret = t / "secret.log"; secret.write_text("ERROR: private\n")
+        b = self.box()
+        self.assertIn("recognised no cause", winbox("log", b.name))
+        winbox("run", b.name, t / "setup.bat", code=True)
+        os.symlink(secret, b.home / "prefix/pfx/drive_c/users/steamuser/AppData/Local/Temp/link.log")
+        r = winbox("log", b.name)
+        self.assertIn('own log says: "ERROR: needs Windows 12" (app_install.log)', r.split("PROGRAMS")[0])
+        self.assertIn("setup.bat ended with error code 3", r)
+        self.assertNotIn("private", r)                          # a sandbox can't make the report show the user's files
+        self.assertNotIn(str(Path.home()), r)
+        b.wait_closed(); self.cmd(b, "exit")
+        self.assertTrue((b.dir / "last.1.log").exists())        # the log of the time before stays
+
     def test_same_program_in_two_boxes_can_be_told_apart(self):
         def add(box):
             menu = box.home / "prefix/pfx/drive_c/ProgramData/Microsoft/Windows/Start Menu"

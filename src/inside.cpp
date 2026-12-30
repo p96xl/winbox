@@ -234,9 +234,17 @@ static void serve(int fd) {
             if (req["link"]) args = link_command(req["link"].text);
             else for (auto &a : req["args"].list) args.push_back(a.text);
             if (args.empty()) throw runtime_error("Nothing to start");
+            // For the Problems page, see report.cpp. Only the name: links to open may hold sign-in codes.
+            string name = args[0] == "msiexec" || args[0] == "cmd" || args[0] == "start" ? args[std::min<size_t>(2, args.size() - 1)] : args[0];
+            name = name.substr(name.find_last_of("\\/") + 1);
+            std::erase_if(name, [](unsigned char c) { return c < 32; });
+            auto note = [&](const string &what) { dprintf(1, "winbox: @%ld %s %s\n", long(time(nullptr)), what.c_str(), name.c_str()); };
             pid_t pid = proton("run", args, req["cwd"] ? req["cwd"].text : HOME);
+            if (!req["link"]) note("started");
             say(M{{"status", "started"}});
-            say(M{{"status", "exit"}, {"code", finish(pid)}});
+            const int code = finish(pid);
+            if (!req["link"]) note("ended " + std::to_string(code));
+            say(M{{"status", "exit"}, {"code", code}});
         }
     } catch (const std::exception &e) {
         say(M{{"status", "error"}, {"message", e.what()}});
