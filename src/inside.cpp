@@ -97,6 +97,47 @@ static void install_dxvk() {
                 fs::copy_file(f, PREFIX + "/pfx/drive_c/windows/" + to + "/" + dll + ".dll", fs::copy_options::overwrite_existing);
 }
 
+// Programs that asked to go on after a restart (RunOnce). Windows starts them at sign-in; Wine does so only for those
+// registered for all users. Read from the file, because the registry isn't running yet.
+static vector<std::pair<string, string>> after_restart() {
+    vector<std::pair<string, string>> out;
+    std::ifstream in(PREFIX + "/pfx/user.reg");
+    bool here = false;
+    auto text = [](const string &s, size_t &i) {        // "..." with \\, \" and \x20ac inside
+        string t;
+        for (i++; i < s.size() && s[i] != '"'; i++) {
+            if (s[i] != '\\' || i + 1 >= s.size()) { t += s[i]; continue; }
+            if (s[++i] != 'x') { t += s[i]; continue; }
+            unsigned c = 0; int n = 0;
+            while (n < 4 && i + 1 < s.size() && isxdigit((unsigned char)s[i + 1])) { c = c * 16 + std::stoi(string(1, s[++i]), nullptr, 16); n++; }
+            if (c < 0x80) t += char(c);
+            else if (c < 0x800) { t += char(0xc0 | c >> 6); t += char(0x80 | (c & 63)); }
+            else { t += char(0xe0 | c >> 12); t += char(0x80 | (c >> 6 & 63)); t += char(0x80 | (c & 63)); }
+        }
+        i++;
+        return t;
+    };
+    for (string line; std::getline(in, line); ) {
+        if (line[0] == '[') here = line.rfind("[Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\RunOnce]", 0) == 0;
+        if (!here || line[0] != '"') continue;
+        size_t i = 0;
+        string name = text(line, i);
+        if (i = line.find('"', i); i != string::npos) out.push_back({name, text(line, i)});
+    }
+    return out;
+}
+
+static void go_on(const vector<std::pair<string, string>> &what) {
+    for (size_t i = 0; i < what.size(); i++) {
+        const auto &[name, command] = what[i];
+        finish(proton("run", {"reg", "delete", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce", "/v", name, "/f"}));     // first, as Windows does: once is once
+        if (command.empty()) continue;
+        const string bat = RUN + "/once" + std::to_string(i) + ".bat";       // a file, so that all quotes arrive as they are
+        std::ofstream(bat) << "@echo off\r\nchcp 65001 >nul\r\n" << command << "\r\n";
+        std::thread([bat] { try { finish(proton("run", {"cmd", "/c", bat})); } catch (const std::exception &) {} }).detach();
+    }
+}
+
 // Create the Windows folder and registry on first use, and the shared drives.
 static void prepare() {
     static std::mutex one;
@@ -119,11 +160,13 @@ static void prepare() {
         if (!exists(h)) fs::create_symlink(mine, h);
     } else if (fs::is_symlink(h) && fs::read_symlink(h) == mine) fs::remove(h);
     if (booted) return;
+    const auto once = after_restart();
     // Windows raises BootId at every start; Wine never does. Programs using Boost.Interprocess
     // otherwise trip over state left behind by the previous run.
     finish(proton("run", {"reg", "add", "HKLM\\System\\CurrentControlSet\\Control\\Session Manager\\Memory Management\\PrefetchParameters",
                           "/v", "BootId", "/t", "REG_DWORD", "/d", std::to_string(long(now()) - 1700000000), "/f"}));
     booted = true;
+    go_on(once);
 }
 
 // What Windows would run for a link like name:/... Looked up here because Wine's own lookup

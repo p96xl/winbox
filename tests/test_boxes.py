@@ -79,6 +79,24 @@ class Boxes(unittest.TestCase):
         self.assertEqual(got(t / "parts/setup.bat", "parts.txt"), "payload")
         self.assertNotIn("payload", got(t / "parts/setup2.bat", "private.txt"))    # other files stay out unless asked
 
+    def test_setup_goes_on_after_a_restart(self):
+        t = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, t)
+        (t / "data").mkdir(); (t / "data/p.txt").write_text("payload")
+        key = r"Software\Microsoft\Windows\CurrentVersion\RunOnce"
+        (t / "setup.bat").write_text("@echo off\r\n" + "".join(
+            f'reg add {root}\\{key} /v Next{i} /d "cmd /c \\"%~dp0part2.bat\\" {i}" /f {view}\r\n'
+            for i, (root, view) in enumerate([("HKCU", ""), ("HKLM", ""), ("HKLM", "/reg:32")])))
+        (t / "part2.bat").write_text('@echo off\r\ncd /d "%~dp0"\r\ntype data\\p.txt > W:\\done%1.txt\r\necho x>> W:\\times%1.txt\r\n')
+        b = self.box()
+        winbox("run", "--with-folder", b.name, t / "setup.bat", code=True)
+        end = time.time() + 40
+        while len(list(b.shared.glob("times*.txt"))) < 3 and time.time() < end: time.sleep(.2)
+        self.assertEqual({f.name: f.read_text().strip() for f in b.shared.glob("done*.txt")}, {f"done{i}.txt": "payload" for i in range(3)})
+        time.sleep(1); b.wait_closed(); time.sleep(3)
+        self.assertFalse(b.running)                             # and it stops there
+        self.assertEqual([f.read_text().split() for f in b.shared.glob("times*.txt")], [["x"]] * 3)
+        self.assertFalse((b.home / "incoming").exists())
+
     def test_same_program_in_two_boxes_can_be_told_apart(self):
         def add(box):
             menu = box.home / "prefix/pfx/drive_c/ProgramData/Microsoft/Windows/Start Menu"

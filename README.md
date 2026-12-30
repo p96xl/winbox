@@ -41,6 +41,7 @@ Winbox and keeps your sandboxes.
 - Installers that come as a **folder or a disc** work too: open the setup program in it. Winbox ticks "Also copy the files that come
   with it" when it looks necessary, and shows how much that is. Open an `.iso` file first so that it shows up as a disc. For several
   discs, copy them into one folder as `Disk1`, `Disk2` and so on.
+- If a setup wants to **restart Windows**, let it: Winbox closes the sandbox, opens it again and setup goes on.
 - Installed programs show up in your **app menu** and in Winbox.
 - Open **Winbox** to change settings, save a copy and go back to it, remove programs or delete a sandbox.
 

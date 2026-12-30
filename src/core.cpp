@@ -262,13 +262,19 @@ long long folder_size(const fs::path &dir) {
     return sum;
 }
 
+static void copy_one(const fs::path &from, const fs::path &to) {
+    fs::copy_file(from, to);
+    fs::permissions(to, fs::perms::owner_write, fs::perm_options::add);
+    fs::last_write_time(to, fs::last_write_time(from));       // some installers compare dates
+}
+
 // Discs hold read-only files and folders; the copies must be writable, or they can't be filled and later deleted.
 static void copy_folder(const fs::path &from, const fs::path &to) {
     for (auto &q : fs::recursive_directory_iterator(from)) {
         const fs::path out = to / q.path().lexically_relative(from);
         if (q.is_symlink()) fs::copy_symlink(q.path(), out);
         else if (q.is_directory()) fs::create_directory(out);
-        else if (q.is_regular_file()) { fs::copy_file(q.path(), out); fs::permissions(out, fs::perms::owner_write, fs::perm_options::add); }
+        else if (q.is_regular_file()) copy_one(q.path(), out);
     }
 }
 
@@ -301,8 +307,7 @@ string Box::add_program(const string &path, bool whole_folder) const {
                 string x = ext_of(q.path()), n = lower(q.path().stem());
                 if (q.path() == src || (q.is_regular_file() && !q.is_symlink() && (x == ".bin" || x == ".cab") && (n == stem || (starts(n, stem + "-") && n.find_first_not_of("0123456789", stem.size() + 1) == string::npos)))) {
                     fs::path out = fs::path(dest) / q.path().filename();
-                    fs::copy_file(q.path(), out);
-                    fs::permissions(out, fs::perms::owner_write, fs::perm_options::add);
+                    copy_one(q.path(), out);
                 }
             }
         }
@@ -394,6 +399,7 @@ void Box::refresh() const {
 // Force-close everything in the box.
 void Box::stop() const {
     if (!running()) return;
+    write_file(dir / "stopped", "");
     int pid = atoi(read_file(dir / "pid").c_str());
     if (pid < 2 || read_file("/proc/" + std::to_string(pid) + "/cmdline").find("_supervise") == string::npos) throw Error("Could not find the running sandbox.");
     try {
@@ -439,7 +445,23 @@ static double cpu_time(int pid) {
 
 static volatile sig_atomic_t child = 0, told_to_stop = 0;
 
+// Installers that go on after a restart leave a note for Windows. Those that need the files copied for them: what the notes say.
+static string waiting_for_restart(const fs::path &home) {
+    string out;
+    for (auto f : {"user.reg", "system.reg"}) {
+        bool here = false;
+        std::istringstream in(read_file(home / "prefix/pfx" / f));
+        for (string line; std::getline(in, line); ) {
+            if (line[0] == '[') here = line.find("\\\\CurrentVersion\\\\RunOnce]") != string::npos;
+            else if (here && line.find("\\\\incoming\\\\") != string::npos) out += line + "\n";
+        }
+    }
+    return out;
+}
+
 int Box::supervise() const {
+    fs::remove(dir / "stopped");
+    bool go_on = false;
     const double quiet_limit = atof(env_or("WINBOX_QUIET", "60").c_str());      // seconds; tests use less
     const Json c = config();
     const bool temp = bool(c["temporary"]);
@@ -497,10 +519,15 @@ int Box::supervise() const {
         code = code_of(st);
         kill(watcher, SIGTERM);
         finish(watcher);
-        if (real_dir(home / "incoming")) fs::remove_all(home / "incoming");
+        // Setup wants to go on after a restart: keep its files and start again, unless the user closed the sandbox or it got nowhere last time.
+        const string note = waiting_for_restart(home);
+        go_on = !note.empty() && !told_to_stop && !there(dir / "stopped") && note != read_file(dir / "restarted");
+        if (note.empty()) fs::remove(dir / "restarted"); else write_file(dir / "restarted", note);
+        if (note.empty() && real_dir(home / "incoming")) fs::remove_all(home / "incoming");
         if (!temp) { menu::sync(*this, true); browser::sync_links(*this); drop_unlisted_copies(); }
     }
-    if (temp) remove();
+    if (go_on) request(Map{{"args", Args{"cmd", "/c", "exit"}}}, false);
+    else if (temp) remove();
     return code;
 }
 

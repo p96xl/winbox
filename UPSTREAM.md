@@ -179,3 +179,13 @@ selection highlights are missing; here they show. Started twice on a display wit
 
 - **Seen:** GE-Proton11-20 on Ubuntu 26.04 (GNOME Shell, Xwayland): an old Windows title bar in place of the desktop's. Not on Cinnamon.
 - `Decorated=Y` under `HKCU\Software\Wine\X11 Driver` changes nothing. **Still to check:** plain Wine on GNOME, and why.
+
+### 17. HKCU RunOnce is not run at start (2026-12-29)
+
+- **Seen:** GE-Proton11-20: a command under `HKCU\...\CurrentVersion\RunOnce` stays there after the next start, and after `wineboot`. HKLM works, 32 and
+  64 bit. Setups that go on after a restart use either. **Winbox:** `inside.cpp` runs them. **Still to check:** plain Wine.
+
+### 18. Windows SDK 7.1 setup needs a .NET feature that Wine's Mono lacks (2026-12-29)
+
+- **Seen:** GE-Proton11-20, `GRMSDK_EN_DVD.iso`, setup.exe: "Byref marshalling of delegates is not implemented." The `.msi` files on the disc,
+  such as WinSDKTools_x86.msi, install.
