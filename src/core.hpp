@@ -65,7 +65,10 @@ fs::path runner_dir(const string &name);
 Args runners();
 vector<Box> all_boxes();
 string suggest_name(const string &path);
-bool looks_multi_file(const string &path);
+fs::path program_folder(const fs::path &program);
+bool needs_folder(const fs::path &program);
+long long folder_size(const fs::path &dir);
+bool is_common_folder(const fs::path &dir);
 bool is_program(const string &path);
 void write_json(const fs::path &p, const Json &v);
 string digest(const string &tool, const string &text);      // md5sum, sha1sum or sha256sum

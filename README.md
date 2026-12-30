@@ -38,6 +38,9 @@ Winbox and keeps your sandboxes.
 
 - **Double-click** a Windows program or installer, or drop it on the Winbox window.
 - Choose a **new** sandbox, an **existing** one (to add to what's in it), or a **throwaway** that is deleted when it closes.
+- Installers that come as a **folder or a disc** work too: open the setup program in it. Winbox ticks "Also copy the files that come
+  with it" when it looks necessary, and shows how much that is. Open an `.iso` file first so that it shows up as a disc. For several
+  discs, copy them into one folder as `Disk1`, `Disk2` and so on.
 - Installed programs show up in your **app menu** and in Winbox.
 - Open **Winbox** to change settings, save a copy and go back to it, remove programs or delete a sandbox.
 

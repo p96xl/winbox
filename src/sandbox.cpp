@@ -21,6 +21,17 @@ static std::map<string, fs::path> user_folders() {
     return out;
 }
 
+// Home, Downloads and the like, and folders above them.
+bool is_common_folder(const fs::path &dir) {
+    static const std::vector<fs::path> all = [] {
+        std::vector<fs::path> v{fs::weakly_canonical(USER_HOME), fs::weakly_canonical(env_or("HOME", "/")), "/tmp"};
+        for (auto &[n, d] : user_folders()) v.push_back(d);
+        return v;
+    }();
+    for (auto &d : all) if (dir == d || under(d, dir)) return true;
+    return false;
+}
+
 // Mounts for the "files" setting. Laid over the Windows folders only while the box runs: what those hold themselves
 // is untouched and comes back when the setting is turned off. Snapshots never include your files.
 static Args files_for(const Box &box, const string &mode) {

@@ -149,15 +149,22 @@ struct Dialog : std::enable_shared_from_this<Dialog> {
         }
         g_object_unref(same);
         only_new = {rows[0], rows[1], hint};        // an existing box keeps its settings
-        folder = gtk_check_button_new_with_label("Also copy the files next to it");
-        gtk_widget_set_tooltip_text(folder, ("Copies everything in " + fs::path(path).parent_path().string() + " into the sandbox").c_str());
+        std::error_code bad;
+        fs::path real = fs::canonical(path, bad), root = program_folder(bad ? fs::path(path) : real);
+        long long size = folder_size(root);
+        gchar *much = size < 0 ? g_strdup("a lot of files") : g_format_size(size);
+        folder = gtk_check_button_new_with_label(("Also copy the files that come with it (" + string(much) + ")").c_str());
+        g_free(much);
+        gtk_widget_set_tooltip_text(folder, ("Copies everything in " + root.string() + " into the sandbox").c_str());
+        const bool needs = needs_folder(bad ? fs::path(path) : real);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(folder), needs);
 
         go = button("Run", [this] { run(); }, "suggested-action");
         gtk_widget_set_can_default(go, TRUE);
         W buttons = stack_of(false, 8, {button("Cancel", [this] { gtk_widget_destroy(win); }), go});
         gtk_widget_set_halign(buttons, GTK_ALIGN_END);
         W form = stack_of(true, 10, {file, g, rows[0], rows[1], hint, folder});
-        if (looks_multi_file(path)) gtk_box_pack_start(GTK_BOX(form), label("There are program files next to it. Tick this if it fails to start.", true), FALSE, FALSE, 0);
+        if (needs) gtk_box_pack_start(GTK_BOX(form), label("It looks like it needs the rest of \"" + root.filename().string() + "\".", true), FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(form), buttons, FALSE, FALSE, 0);
 
         W spin = gtk_spinner_new();

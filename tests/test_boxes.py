@@ -1,5 +1,5 @@
 """End-to-end checks using real Proton. Each test makes and deletes its own box."""
-import os, shutil, signal, tempfile, time, unittest
+import os, shutil, signal, subprocess, tempfile, time, unittest
 from pathlib import Path
 from box import RUNNERS, Box, Refused, winbox
 
@@ -54,6 +54,30 @@ class Boxes(unittest.TestCase):
         free = [int(l.split()[-3].replace(",", "")) for l in (b.shared / "d.txt").read_text().splitlines() if l.strip().endswith("bytes free")]
         self.assertEqual(len(free), 3)
         self.assertLess(max(free) - min(free), 2 << 30, free)      # Z: is in memory, but must not say so
+
+    def test_installers_with_more_files(self):
+        b, t = self.box(), Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: (subprocess.run(["chmod", "-R", "u+w", t]), shutil.rmtree(t)))
+        def installer(at, wants, out):
+            at.parent.mkdir(parents=True, exist_ok=True)
+            at.write_text(f'@echo off\r\ncd /d "%~dp0"\r\ntype {wants} > W:\\{out}\r\n')
+        def got(program, out, *flags):
+            winbox("run", *flags, b.name, program, code=True)
+            return (b.shared / out).read_text().strip()
+        for d in ("disc/data/sub", "cd/Disk2", "parts"): (t / d).mkdir(parents=True)
+        for f in ("disc/data/sub/p.txt", "cd/Disk2/p.txt", "parts/setup-1.bin", "parts/private.bin"): (t / f).write_text("payload")
+        (t / "disc/autorun.inf").write_text("[autorun]")
+        installer(t / "disc/setup.bat", r"data\sub\p.txt", "top.txt")
+        installer(t / "disc/bin/setup.bat", r"..\data\sub\p.txt", "up.txt")
+        installer(t / "cd/Disk1/setup.bat", r"..\Disk2\p.txt", "two.txt")
+        installer(t / "parts/setup.bat", "setup-1.bin", "parts.txt")
+        installer(t / "parts/setup2.bat", "private.bin", "private.txt")
+        subprocess.run(["chmod", "-R", "a-w", t / "disc"])         # as on a real disc
+        self.assertEqual(got(t / "disc/setup.bat", "top.txt", "--with-folder"), "payload")
+        self.assertEqual(got(t / "disc/bin/setup.bat", "up.txt", "--with-folder"), "payload")
+        self.assertEqual(got(t / "cd/Disk1/setup.bat", "two.txt", "--with-folder"), "payload")
+        self.assertEqual(got(t / "parts/setup.bat", "parts.txt"), "payload")
+        self.assertNotIn("payload", got(t / "parts/setup2.bat", "private.txt"))    # other files stay out unless asked
 
     def test_same_program_in_two_boxes_can_be_told_apart(self):
         def add(box):

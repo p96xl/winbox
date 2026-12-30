@@ -29,6 +29,21 @@ static W find(W in, GType type) {
 static void test(Manager &m) {
     CHECK(progress("INFO: Downloading GE-Proton11-20-x86_64.tar.gz...") == "Downloading, part 1 of 2...");
     CHECK(progress("CRITICAL: steamrt4 validation failed").empty() && progress("INFO: Downloading GE-Proton11-20-x86_64.sha512sum...").empty());
+    {   // which programs need the files around them
+        char t[] = "/var/tmp/winbox-test-XXXXXX";
+        CHECK(mkdtemp(t));
+        fs::path d = t;
+        for (auto f : {"disc/setup.exe", "disc/data/x", "disc/AUTORUN.INF", "disc/bin/setup.exe", "plain/setup.exe", "plain/readme.txt", "tool/tool.exe", "tool/photos/x", "dirs/setup.exe", "dirs/files/x"}) {
+            fs::create_directories((d / f).parent_path());
+            write_file(d / f, "x");
+        }
+        CHECK(needs_folder(d / "disc/setup.exe") && program_folder(d / "disc/bin/setup.exe") == d / "disc");
+        CHECK(!needs_folder(d / "plain/setup.exe") && needs_folder(d / "dirs/setup.exe"));
+        CHECK(!needs_folder(d / "tool/tool.exe"));          // photos next to a program are none of its business
+        CHECK(is_common_folder(USER_HOME) && is_common_folder("/") && !is_common_folder(d));
+        CHECK(folder_size(d / "disc") == 4);
+        fs::remove_all(d);
+    }
     auto idle = [&](const char *box) { return [&m, box] { return !m.busy.count(box); }; };
     wait(1);
     CHECK(m.page() == string("empty"));

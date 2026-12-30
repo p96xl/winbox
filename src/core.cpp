@@ -4,6 +4,8 @@
 #include <mutex>
 #include <regex>
 #include <sys/file.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/syscall.h>
 
 static fs::path home_dir() { return env_or("HOME", "/"); }
@@ -201,13 +203,82 @@ static bool same_content(const fs::path &a, const fs::path &b) {
     return std::equal(std::istreambuf_iterator<char>(x), {}, std::istreambuf_iterator<char>(y));
 }
 
+// ---- programs that come with more files
+
+static bool is_installer(const fs::path &p) { return ext_of(p) != ".exe" || std::regex_search(p.stem().string(), std::regex("set-?up|install|update|autorun", std::regex::icase)); }
+
+// A CD, DVD or opened .iso, or anything else that can't be written to.
+static bool on_disc(const fs::path &p) {
+    struct statvfs v;
+    return !statvfs(p.c_str(), &v) && (v.f_flag & ST_RDONLY);
+}
+
+static bool has_autorun(const fs::path &dir) {
+    std::error_code e;
+    for (auto &q : fs::directory_iterator(dir, e)) if (lower(q.path().filename()) == "autorun.inf") return true;
+    return false;
+}
+
+// Everything that belongs to a program: the whole disc, a copy of one, all of Disk1, Disk2..., else the folder it is in.
+fs::path program_folder(const fs::path &program) {
+    const fs::path dir = program.parent_path();
+    struct stat a, b;
+    if (on_disc(dir)) {
+        fs::path top = dir;
+        while (top != top.parent_path() && !stat(top.c_str(), &a) && !stat(top.parent_path().c_str(), &b) && a.st_dev == b.st_dev) top = top.parent_path();
+        if (top != "/") return top;
+    }
+    fs::path up = dir;
+    for (int i = 0; i < 4 && !is_common_folder(up); i++, up = up.parent_path()) if (has_autorun(up)) return up;
+    if (std::regex_match(dir.filename().string(), std::regex("(disk|disc|cd|dvd)[ _-]?1", std::regex::icase)) && !is_common_folder(dir.parent_path())) return dir.parent_path();
+    return dir;
+}
+
+// Will it most likely not work without them? Never for folders like Downloads, which hold much that is not the program's business.
+bool needs_folder(const fs::path &program) {
+    const fs::path root = program_folder(program);
+    if (is_common_folder(root)) return false;
+    if (on_disc(root) || root != program.parent_path() || has_autorun(root)) return true;
+    // The top of a USB stick or drive, with whatever else is on it.
+    if (struct stat a, b; !stat(root.c_str(), &a) && !stat(root.parent_path().c_str(), &b) && a.st_dev != b.st_dev) return false;
+    std::error_code e;
+    for (auto &q : fs::directory_iterator(root, e)) {
+        string x = ext_of(q.path());
+        if (q.path() == program || q.path().filename().string()[0] == '.') continue;
+        if (x == ".dll" || x == ".cab" || x == ".bin" || x == ".msi" || x == ".pak" || x == ".hdr") return true;
+        if (is_installer(program) && q.is_directory(e) && !q.is_symlink(e)) return true;
+    }
+    return false;
+}
+
+// In bytes; -1 if there are too many files to count quickly.
+long long folder_size(const fs::path &dir) {
+    long long sum = 0; int n = 0;
+    std::error_code e, f;
+    for (fs::recursive_directory_iterator i(dir, fs::directory_options::skip_permission_denied, e), end; !e && i != end; i.increment(e)) {
+        if (++n > 50000) return -1;
+        if (i->is_regular_file(f) && !i->is_symlink(f)) sum += i->file_size(f);
+    }
+    return sum;
+}
+
+// Discs hold read-only files and folders; the copies must be writable, or they can't be filled and later deleted.
+static void copy_folder(const fs::path &from, const fs::path &to) {
+    for (auto &q : fs::recursive_directory_iterator(from)) {
+        const fs::path out = to / q.path().lexically_relative(from);
+        if (q.is_symlink()) fs::copy_symlink(q.path(), out);
+        else if (q.is_directory()) fs::create_directory(out);
+        else if (q.is_regular_file()) { fs::copy_file(q.path(), out); fs::permissions(out, fs::perms::owner_write, fs::perm_options::add); }
+    }
+}
+
 // Copy a program into the box. The original is never exposed to it.
 string Box::add_program(const string &path, bool whole_folder) const {
     std::error_code e;
     fs::path src = fs::canonical(path, e);
     if (e || !fs::is_regular_file(src) || !is_program(src)) throw Error("Not a Windows program: " + path);
     // Installers and scripts run once; only programs are kept.
-    bool installer = ext_of(src) != ".exe" || std::regex_search(src.stem().string(), std::regex("set-?up|install|update", std::regex::icase));
+    bool installer = is_installer(src);
     if (!installer && !whole_folder)
         for (auto &[key, a] : apps().map) {       // same file as last time: use the copy already there
             string t = a["target"].text;
@@ -217,11 +288,29 @@ string Box::add_program(const string &path, bool whole_folder) const {
     fs::path base = home / (installer ? "incoming" : "Programs");
     if (fs::is_symlink(base)) throw Error("The sandbox's program folder is not a real folder; refusing to write there.");
     fs::create_directories(base);
+    const fs::path from = whole_folder ? program_folder(src) : src.parent_path();
+    if (whole_folder && folder_size(from) > (long long)fs::space(base).available - (1LL << 30)) throw Error("There is not enough free disk space to copy " + from.string() + " into the sandbox.");
     string dest = base / "pXXXXXX";
     if (!mkdtemp(dest.data())) throw Error("Could not write to the sandbox.");
-    if (whole_folder) fs::copy(src.parent_path(), dest, fs::copy_options::recursive | fs::copy_options::copy_symlinks);
-    else fs::copy_file(src, fs::path(dest) / src.filename());
-    string inside = H + "/" + (fs::path(base.filename()) / fs::path(dest).filename() / src.filename()).string();
+    try {
+        if (whole_folder) copy_folder(from, dest);
+        else {
+            // Installers in parts: Setup.exe with Setup-1.bin, Setup-2.bin... Those come along by themselves.
+            const string stem = lower(src.stem());
+            for (auto &q : fs::directory_iterator(from)) {
+                string x = ext_of(q.path()), n = lower(q.path().stem());
+                if (q.path() == src || (q.is_regular_file() && !q.is_symlink() && (x == ".bin" || x == ".cab") && (n == stem || (starts(n, stem + "-") && n.find_first_not_of("0123456789", stem.size() + 1) == string::npos)))) {
+                    fs::path out = fs::path(dest) / q.path().filename();
+                    fs::copy_file(q.path(), out);
+                    fs::permissions(out, fs::perms::owner_write, fs::perm_options::add);
+                }
+            }
+        }
+    } catch (const fs::filesystem_error &x) {
+        fs::remove_all(dest, e);
+        throw Error("Could not copy " + x.path1().string() + ": " + x.code().message());
+    }
+    string inside = H + "/" + (fs::path(base.filename()) / fs::path(dest).filename() / src.lexically_relative(from)).string();
     if (!installer && !config()["temporary"]) menu::add_portable(*this, src.stem(), inside);
     return inside;
 }
@@ -431,11 +520,3 @@ string suggest_name(const string &path) {
     return name;
 }
 
-bool looks_multi_file(const string &path) {
-    std::error_code e;
-    for (auto &q : fs::directory_iterator(fs::path(path).parent_path(), e)) {
-        string x = ext_of(q.path());
-        if (q.path() != fs::path(path) && (x == ".dll" || x == ".cab" || x == ".bin" || x == ".msi" || x == ".pak")) return true;
-    }
-    return false;
-}
