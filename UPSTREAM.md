@@ -189,3 +189,12 @@ selection highlights are missing; here they show. Started twice on a display wit
 
 - **Seen:** GE-Proton11-20, `GRMSDK_EN_DVD.iso`, setup.exe: "Byref marshalling of delegates is not implemented." The `.msi` files on the disc,
   such as WinSDKTools_x86.msi, install.
+
+### 19. Adobe's Creative Cloud installer stays on "Loading..." (2026-12-29)
+
+- **Seen:** GE-Proton11-20, `Creative_Cloud_Set-Up.exe` from Adobe (signed, 2.2 MB): the window opens, Adobe's servers answer, the page stays on
+  "Loading..." for over a minute. The log has `mshtml:on_stop_nsrequest RemoveRequest failed: 80004005`.
+- **Known already:** the LinDobe project (github.com/le-birnes/LinDobe, docs/DEVLOG.md, 2026-10-02) describes the same and names the causes in Wine's
+  mshtml: `FEATURE_BROWSER_EMULATION` ignored, `queryCommandSupported` not implemented, `location.port` filled in for the standard port. After sign-in,
+  `AddPackageAsync` not being implemented stopped the installation.
+- **Not checked by us:** that these fixes are enough on Proton. Their patches were written with AI, so they can't go to Wine as they are; a report with test pages can.
